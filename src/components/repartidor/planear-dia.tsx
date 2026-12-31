@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { PedidoRuta } from "@/lib/despacho/datos-repartidor";
 import { grupoRuta, horaPanama, siguienteALlamar, textoLlamada, type GrupoRuta } from "@/lib/despacho/llamadas";
 import { HojaLlamada } from "./hoja-llamada";
+import { PastillaTienda } from "./piezas";
 import { useVistaPanel } from "./vista";
 
 // «Planear mi día» (pantalla 7 del prototipo aprobado, 4 dic 2026): antes de salir, el delivery llama a sus clientes de hoy. Primero los que falta
@@ -110,7 +111,7 @@ export function PlanearDia({ delivery, diaTexto, pedidos, ahora, consulta = "" }
               <span className="flex min-w-0 flex-col gap-1">
                 <span className="flex items-center gap-1.5">
                   <b className="text-sm">#{p.numero}</b>
-                  <span className="rounded-full bg-primario-suave px-1.5 py-px text-[11px] font-semibold text-[#5b2386]">{(p.tienda ?? "Sin tienda").toUpperCase()}</span>
+                  <PastillaTienda tienda={p.tienda} />
                   <span className="truncate text-xs text-[#636363]">{p.cliente?.corregimiento?.trim() || "Sin zona"}</span>
                 </span>
                 <span className="truncate text-xs text-[#3f3f46]">{p.productos.length ? `${p.productos[0]}${p.productos.length > 1 ? ` +${p.productos.length - 1}` : ""}` : "Productos: en la ficha"}</span>

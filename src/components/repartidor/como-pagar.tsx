@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useToast } from "@/components/ui/toast";
-import { avisoDe, textoParaCompartir, type CuentaPago, type GrupoPago } from "@/lib/despacho/como-pagar";
+import { avisoDe, cobraConPuntoDeVenta, textoParaCompartir, type CuentaPago, type GrupoPago } from "@/lib/despacho/como-pagar";
 import { NavRepartidor } from "./piezas";
 
 export type CuentaConQr = CuentaPago & { qrUrl: string | null };
@@ -13,7 +13,7 @@ export type CuentaConQr = CuentaPago & { qrUrl: string | null };
  * cliente. Una pestaña por grupo de tiendas; con Yappy, el QR para escanear; si no, el aviso grande «… no cobra por Yappy»; la cuenta para
  * transferencia con «Copiar», el aviso en rojo de ACH Express y «Compartir por WhatsApp». Desde un pedido abre directo la de su tienda.
  */
-export function ComoPagar({ cuentas, inicial, volver }: { cuentas: CuentaConQr[]; inicial: GrupoPago; volver: string | null }) {
+export function ComoPagar({ cuentas, inicial, volver, puntoVenta }: { cuentas: CuentaConQr[]; inicial: GrupoPago; volver: string | null; /** Tiene punto de venta: cobra con tarjeta en todas menos ClickSi. */ puntoVenta: boolean }) {
   const { mostrarToast } = useToast();
   const [grupo, setGrupo] = useState<GrupoPago>(inicial);
   const c = cuentas.find((x) => x.grupo === grupo) ?? cuentas[0];
@@ -76,7 +76,14 @@ export function ComoPagar({ cuentas, inicial, volver }: { cuentas: CuentaConQr[]
         ) : (
           <section role="alert" className="flex flex-col items-center gap-1.5 rounded-[14px] bg-[#9f1239] px-4 py-5 text-center text-white">
             <b className="text-2xl leading-tight">{c.nombre} no cobra por Yappy</b>
-            <span className="text-sm opacity-95">El cliente paga en efectivo o por transferencia.</span>
+            <span className="text-sm opacity-95">El cliente paga en efectivo o por transferencia{puntoVenta ? ", o con tarjeta en tu punto de venta" : ""}.</span>
+          </section>
+        )}
+
+        {puntoVenta && cobraConPuntoDeVenta(c.grupo) && (
+          <section className="flex flex-col gap-0.5 rounded-[14px] border border-[#e3e3e3] bg-white px-3.5 py-3">
+            <b className="text-sm">Punto de venta (tarjeta)</b>
+            <span className="text-sm">El cliente puede pagar con tarjeta en tu punto de venta. Toma la foto del comprobante.</span>
           </section>
         )}
 

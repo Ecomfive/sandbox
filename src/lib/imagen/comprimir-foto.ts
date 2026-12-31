@@ -33,3 +33,25 @@ export async function comprimirFoto(archivo: File, lado = 1600, calidad = 0.8): 
     URL.revokeObjectURL(url);
   }
 }
+
+/** Cada vuelta, más chicas: la primera se ve muy bien y la última todavía se lee. */
+const VUELTAS: readonly [lado: number, calidad: number][] = [
+  [1400, 0.75],
+  [1200, 0.65],
+  [1000, 0.55],
+  [800, 0.5],
+  [640, 0.45],
+];
+
+/**
+ * Varias fotos en un solo envío (31 dic 2026, pedido de María José: con fotos reales de la cámara salía «Las fotos pesan demasiado juntas»): se achican
+ * juntas, vuelta a vuelta, hasta que caben. null si no caben ni en la última (una foto que el celular no deja leer).
+ */
+export async function comprimirFotos(archivos: File[], tope = TOPE_SUBIDA): Promise<File[] | null> {
+  for (const [lado, calidad] of VUELTAS) {
+    const chicas: File[] = [];
+    for (const a of archivos) chicas.push(await comprimirFoto(a, lado, calidad));
+    if (chicas.reduce((t, f) => t + f.size, 0) <= tope) return chicas;
+  }
+  return null;
+}

@@ -3,15 +3,17 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { cerrarSesion } from "@/app/login/actions";
-import { enviarCierre } from "@/app/repartidor/actions";
+import { enviarCierre, guardarDeposito } from "@/app/repartidor/actions";
 import { useToast } from "@/components/ui/toast";
 import type { CierreGuardado } from "@/lib/despacho/datos-repartidor";
+import type { DepositoGuardado } from "@/lib/despacho/depositos-servidor";
 import { TIENDAS_DEPOSITO_JUNTO, plata, type ResumenCierre } from "@/lib/despacho/panel-repartidor";
-import { TOPE_SUBIDA, comprimirFoto } from "@/lib/imagen/comprimir-foto";
+import { AVISO_PRACTICA } from "@/lib/despacho/practica";
+import { comprimirFotos } from "@/lib/imagen/comprimir-foto";
 import type { FichaCuenta } from "@/lib/despacho/fichas-cuenta";
 import { ElegirClave } from "./elegir-clave";
 import { FichasCarga } from "./fichas";
-import { NavRepartidor, consultaDia } from "./piezas";
+import { NavRepartidor, PastillaTienda, SelectorDia, consultaDia } from "./piezas";
 import { AVISO_VISTA, useVistaPanel } from "./vista";
 
 /** Solo en el Espacio 1 (ClickSi es otra empresa, cliente de fulfillment). */
@@ -30,6 +32,7 @@ export function CierreDia({
   diaTexto,
   resumen,
   cierre,
+  depositos,
   principal,
   fichas = [],
   ficha = null,
@@ -43,6 +46,8 @@ export function CierreDia({
   diaTexto: string;
   resumen: ResumenCierre;
   cierre: CierreGuardado | null;
+  /** Las fotos de depósito ya guardadas (se guardan al elegirlas, antes de enviar el cierre). */
+  depositos: DepositoGuardado[];
   /** En el Espacio 1: Oferfy y Kenku pueden ir en un depósito y ClickSi va aparte. En otro espacio, un depósito por tienda. */
   principal: boolean;
   /** Sus cargas del día si tiene varias y la de este cierre: cada una manda el suyo (30 dic 2026). */
@@ -51,11 +56,11 @@ export function CierreDia({
 }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
-  const { soloVista } = useVistaPanel();
-  const [depositos, setDepositos] = useState<Record<string, File | null>>({});
+  const { soloVista, practica } = useVistaPanel();
+  const [subiendo, setSubiendo] = useState<string | null>(null);
   // Oferfy y Kenku en un solo depósito (28 dic 2026): se ofrece si cobró efectivo de las dos.
   const sePuedeJunto = principal && TIENDAS_DEPOSITO_JUNTO.every((t) => resumen.efectivo.some((e) => e.tienda === t));
-  const [junto, setJunto] = useState(sePuedeJunto && (cierre ? cierre.depositos.some((d) => d.junto) : false));
+  const [junto, setJunto] = useState(sePuedeJunto && depositos.some((d) => d.junto));
   const [primera, segunda] = TIENDAS_DEPOSITO_JUNTO;
   const [enviando, setEnviando] = useState(false);
   const [cambiarClave, setCambiarClave] = useState(false);
@@ -65,26 +70,58 @@ export function CierreDia({
 
   if (cambiarClave) return <ElegirClave temporal={false} nombre={nombre} alCancelar={() => setCambiarClave(false)} />;
 
+  /** Guarda la foto de un depósito al momento, o solo si vale para las dos tiendas. */
+  async function guardar(tienda: string, foto: File | null, conJunto: boolean): Promise<boolean> {
+    if (soloVista || practica) {
+      if (foto) mostrarToast(practica ? AVISO_PRACTICA : AVISO_VISTA);
+      return true;
+    }
+    setSubiendo(tienda);
+    try {
+      const d = new FormData();
+      d.set("tienda", tienda);
+      if (conJunto) d.set("junto", "1");
+      if (ficha) d.set("ficha", ficha.courier);
+      if (foto) {
+        const chicas = await comprimirFotos([foto]);
+        if (!chicas) {
+          mostrarToast("El celular no dejó leer la foto: tómala otra vez.", "destructive");
+          return false;
+        }
+        d.set("foto", chicas[0]);
+      }
+      const r = await guardarDeposito(dia, d);
+      if (r.error) {
+        mostrarToast(r.error, "destructive");
+        return false;
+      }
+      if (foto) mostrarToast(`Foto del depósito de ${tienda} guardada.`);
+      router.refresh();
+      return true;
+    } catch {
+      mostrarToast("No se pudo guardar la foto: revisa la señal y vuelve a probar.", "destructive");
+      return false;
+    } finally {
+      setSubiendo(null);
+    }
+  }
+
+  async function cambiarJunto(v: boolean) {
+    setJunto(v);
+    if (depositos.some((d) => d.tienda === primera) && !(await guardar(primera, null, v))) setJunto(!v);
+  }
+
   async function enviar() {
-    if (soloVista) return mostrarToast(AVISO_VISTA);
+    if (soloVista || practica) return mostrarToast(practica ? AVISO_PRACTICA : AVISO_VISTA);
     setEnviando(true);
     try {
       const d = new FormData();
-      // Las fotos se achican: enteras pesan más de lo que recibe el sistema (25 nov 2026). Todas juntas tienen que caber en un envío.
-      let total = 0;
-      for (const [tienda, archivo] of Object.entries(depositos)) {
-        if (!archivo || (junto && tienda === segunda)) continue;
-        const chica = await comprimirFoto(archivo, 1400, 0.75);
-        total += chica.size;
-        d.set(`deposito:${tienda}`, chica);
-      }
+      // Las fotos ya están guardadas (31 dic 2026): aquí solo va si fue un solo depósito.
       if (junto) d.set("junto", "1");
       if (ficha) d.set("ficha", ficha.courier);
-      if (total > TOPE_SUBIDA) return mostrarToast("Las fotos de los depósitos pesan demasiado juntas: envía el cierre con una y vuelve a enviarlo con la siguiente.", "destructive");
       const r = await enviarCierre(dia, d);
       if (r.error) return mostrarToast(r.error, "destructive");
       mostrarToast("Cierre enviado a Soporte.");
-      setDepositos({});
       router.refresh();
     } catch {
       mostrarToast("No se pudo enviar: revisa la señal y vuelve a probar.", "destructive");
@@ -103,6 +140,7 @@ export function CierreDia({
       </header>
 
       <div className="flex flex-1 flex-col gap-3 p-3.5">
+        <SelectorDia dia={dia} hoy={hoy} ficha={ficha?.courier} ruta="/cierre" />
         <FichasCarga fichas={fichas} actual={ficha?.courier ?? null} dia={dia} hoy={hoy} ruta="/cierre" />
         {fichas.length > 1 && <span className="text-xs text-[#636363]">Cada carga tiene su propio cierre: envía uno por cada una.</span>}
         {resumen.enRuta > 0 && (
@@ -141,33 +179,49 @@ export function CierreDia({
             <b className="text-[#15803d]">{resumen.entregados}</b> entregados
           </span>
           <span>
-            <b>{resumen.pospuestos}</b> pospuestos
+            <b className="text-[#8a4b08]">{resumen.pospuestos}</b> por devolver
           </span>
           <span>
             <b className="text-[#be123c]">{resumen.fallidos}</b> fallidos
           </span>
           <span>
-            <b className="text-[#b45309]">{resumen.enRuta}</b> en ruta
+            <b className="text-[#5b2386]">{resumen.enRuta}</b> en ruta
           </span>
         </section>
+
+        {/* Lo mismo por tienda, con sus propinas (31 dic 2026, pedido de María José). */}
+        {(resumen.porTienda ?? []).length > 0 && (
+          <section aria-label="Por tienda" className="flex flex-col gap-2 rounded-[14px] border border-[#e3e3e3] bg-white px-3.5 py-3">
+            <span className={`${etiqueta} text-[#636363]`}>POR TIENDA</span>
+            {(resumen.porTienda ?? []).map((t) => (
+              <div key={t.tienda} className="flex flex-col gap-1 border-t border-[#f1f1f1] pt-2 text-[13px]">
+                <span className="self-start">
+                  <PastillaTienda tienda={t.tienda} />
+                </span>
+                <span className="text-[#3f3f46]">
+                  <b>{t.entregados}</b> entregado{t.entregados === 1 ? "" : "s"} · <b>{t.porDevolver}</b> por devolver · <b>{t.fallidos}</b> fallido{t.fallidos === 1 ? "" : "s"} · propinas <b>{plata(t.propinas)}</b>
+                </span>
+              </div>
+            ))}
+          </section>
+        )}
 
         <section className="flex flex-col gap-2 rounded-[14px] border border-[#dcc6f3] bg-white px-3.5 py-3">
           <div className="flex items-baseline justify-between">
             <span className={`${etiqueta} text-[#5b2386]`}>EFECTIVO A DEPOSITAR, POR TIENDA</span>
             <b className="text-[15px] text-[#5b2386]">{plata(resumen.efectivoTotal)}</b>
           </div>
-          {resumen.efectivo.length === 0 && <span className="text-[13px] text-[#636363]">Hoy no cobraste en efectivo.</span>}
+          {resumen.efectivo.length === 0 && <span className="text-[13px] text-[#636363]">Sin efectivo cobrado.</span>}
           {sePuedeJunto && !validado && seEnvia && (
             <label className="flex items-center gap-2 rounded-[10px] border border-[#dcc6f3] px-2.5 py-2 text-[13px]">
-              <input type="checkbox" checked={junto} onChange={(ev) => setJunto(ev.target.checked)} className="size-4 accent-[#7c3aed]" />
+              <input type="checkbox" checked={junto} disabled={!!subiendo} onChange={(ev) => void cambiarJunto(ev.target.checked)} className="size-4 accent-[#7c3aed]" />
               <span>
                 Hice <b>un solo depósito</b> para {primera} y {segunda} ({plata((resumen.efectivo.find((e) => e.tienda === primera)?.monto ?? 0) + (resumen.efectivo.find((e) => e.tienda === segunda)?.monto ?? 0))})
               </span>
             </label>
           )}
           {resumen.efectivo.map((e) => {
-            const guardado = cierre?.depositos.find((d) => d.tienda === e.tienda)?.archivo;
-            const elegido = depositos[e.tienda];
+            const guardado = depositos.find((d) => d.tienda === e.tienda);
             const id = `deposito-${e.tienda}`;
             if (junto && e.tienda === segunda)
               return (
@@ -183,21 +237,32 @@ export function CierreDia({
                 </div>
               );
             return (
-              <div key={e.tienda} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2.5 rounded-[10px] bg-primario-suave px-2.5 py-2 text-sm">
-                <span>
+              <div key={e.tienda} className="flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-[10px] bg-primario-suave px-2.5 py-2 text-sm">
+                <span className="min-w-0 flex-1">
                   <b>{e.tienda}</b>{" "}
                   <span className="text-xs text-[#636363]">
                     · {e.pedidos} pedido{e.pedidos === 1 ? "" : "s"}
                   </span>
                 </span>
                 <b>{plata(e.monto)}</b>
+                {guardado?.url && (
+                  <a href={guardado.url} target="_blank" rel="noreferrer" className="rounded-lg px-1.5 py-1 text-[11px] font-semibold text-[#15803d] underline">
+                    Ver foto ✓
+                  </a>
+                )}
                 {!validado && seEnvia ? (
-                  <label htmlFor={id} className={`cursor-pointer rounded-lg px-1.5 py-1 text-[11px] font-semibold ${elegido || guardado ? "border border-[#15803d] text-[#15803d]" : "border border-dashed border-[#b38ad9] text-[#5b2386]"}`}>
-                    {elegido ? "Foto lista ✓" : guardado ? "Depósito ✓" : "Foto depósito"}
-                    <input id={id} type="file" accept="image/*" className="sr-only" onChange={(ev) => setDepositos((d) => ({ ...d, [e.tienda]: ev.target.files?.[0] ?? null }))} />
+                  <label htmlFor={id} className={`cursor-pointer rounded-lg px-1.5 py-1 text-[11px] font-semibold border border-dashed border-[#b38ad9] text-[#5b2386]`}>
+                    {subiendo === e.tienda ? "Guardando…" : guardado ? "Cambiar" : "Foto depósito"}
+                    <input id={id} type="file" accept="image/*" disabled={!!subiendo}
+                      className="sr-only"
+                      onChange={(ev) => {
+                        const f = ev.target.files?.[0];
+                        ev.target.value = "";
+                        if (f) void guardar(e.tienda, f, junto && e.tienda === primera);
+                      }} />
                   </label>
                 ) : (
-                  <span className="text-[11px] font-semibold text-[#15803d]">{guardado ? "Depósito ✓" : ""}</span>
+                  !guardado && <span className="text-[11px] font-semibold text-[#be123c]">sin foto</span>
                 )}
               </div>
             );
@@ -208,11 +273,11 @@ export function CierreDia({
         </section>
 
         <section className="flex flex-col gap-1.5 rounded-[14px] border border-[#e3e3e3] bg-white px-3.5 py-3">
-          <div className="flex items-baseline justify-between">
-            <span className={`${etiqueta} text-[#636363]`}>PAGOS DIGITALES (YA EN LA CUENTA)</span>
+          <div className="flex items-baseline justify-between gap-3">
+            <span className={`${etiqueta} text-[#636363]`}>COBRADO POR YAPPY, TRANSFERENCIA O PUNTO DE VENTA (NO SE DEPOSITA)</span>
             <b className="text-sm">{plata(resumen.digitalesTotal)}</b>
           </div>
-          {resumen.digitales.length === 0 && <span className="text-[13px] text-[#636363]">Hoy no hubo pagos por Yappy, MiPOS ni transferencia.</span>}
+          {resumen.digitales.length === 0 && <span className="text-[13px] text-[#636363]">No hubo cobros de esos.</span>}
           {resumen.digitales.map((d) => (
             <div key={d.tienda} className="flex justify-between gap-2 text-[13px]">
               <span>
@@ -223,7 +288,7 @@ export function CierreDia({
           ))}
           {resumen.digitalesPedidos > 0 && (
             <span className={`text-xs ${resumen.digitalesConComprobante === resumen.digitalesPedidos ? "text-[#15803d]" : "text-[#b45309]"}`}>
-              {resumen.digitalesConComprobante} de {resumen.digitalesPedidos} con su comprobante
+              {resumen.digitalesConComprobante} de {resumen.digitalesPedidos} con foto del comprobante
             </span>
           )}
         </section>
@@ -241,7 +306,15 @@ export function CierreDia({
               {resumen.pago.tarifa !== null ? ` = ${resumen.pago.pedidos} × ${plata(resumen.pago.tarifa)}` : ` = ${resumen.pago.pedidos} pedidos`}
             </span>
           )}
-          <span className="text-xs text-[#636363]">Los pospuestos no se pagan. Un fallido sin evidencia tampoco.</span>
+          {(resumen.pago.porAprobar?.fallidos ?? 0) > 0 && (
+            <span className="rounded-[10px] bg-[#fef3c7] px-2.5 py-2 text-[13px] text-[#8a4b08]">
+              <b>
+                {resumen.pago.porAprobar!.fallidos} fallido{resumen.pago.porAprobar!.fallidos === 1 ? "" : "s"} por aprobar: {plata(resumen.pago.porAprobar!.monto)}.
+              </b>{" "}
+              Se suman cuando Despacho los apruebe.
+            </span>
+          )}
+          <span className="text-xs text-[#636363]">Lo que devuelves a bodega no se paga. Un fallido sin evidencia tampoco.</span>
         </section>
 
         <p className={`m-0 text-center text-xs text-[#636363] ${soloVista ? "hidden" : ""}`}>
@@ -256,7 +329,7 @@ export function CierreDia({
       </div>
 
       <div className="sticky bottom-14 flex flex-col gap-1.5 border-t border-[#e3e3e3] bg-white px-3.5 pt-3 pb-4">
-        <button type="button" onClick={enviar} disabled={bloqueado || enviando} className="min-h-[52px] rounded-xl bg-primario text-base font-bold text-white disabled:opacity-50">
+        <button type="button" onClick={enviar} disabled={bloqueado || enviando || !!subiendo} className="min-h-[52px] rounded-xl bg-primario text-base font-bold text-white disabled:opacity-50">
           {enviando ? "Enviando…" : validado ? "Cierre validado" : !seEnvia ? "Este día ya no se envía desde el panel" : cierre ? "Volver a enviar a Soporte" : "Enviar cierre a Soporte"}
         </button>
         <span className="text-center text-xs text-[#636363]">Soporte lo valida en Envíos Delivery y te llega la confirmación.</span>

@@ -1,5 +1,6 @@
 import { CierreDia } from "@/components/repartidor/cierre-dia";
 import { cargarRuta } from "@/lib/despacho/datos-repartidor";
+import { depositosGuardados } from "@/lib/despacho/depositos-servidor";
 import { cargarFichas } from "@/lib/despacho/fichas-cuenta-servidor";
 import { diaLargo, puedeMarcar } from "@/lib/despacho/panel-repartidor";
 import { esEspacioPrincipal } from "@/lib/espacios/listas-servidor";
@@ -19,5 +20,6 @@ export default async function PaginaVistaCierre({ params, searchParams }: { para
   const { fichas, ficha, cuenta: deFicha } = await cargarFichas(supabase, cuenta, dia, pedido.ficha ?? cuenta.courier);
   const ruta = await cargarRuta(supabase, deFicha, dia);
   if (ruta.faltaMigracion) return <p className="m-4 rounded-lg bg-white p-4 text-sm">Falta correr en Supabase la migración 0362 (panel del repartidor).</p>;
-  return <CierreDia key={ficha?.courier} fichas={fichas} ficha={ficha} nombreCompleto={cuenta.nombre} nombre={nombre} dia={dia} hoy={hoy} seEnvia={puedeMarcar(dia, hoy)} diaTexto={diaLargo(dia)} resumen={ruta.resumen} cierre={ruta.cierre} principal={await esEspacioPrincipal()} />;
+  const depositos = await depositosGuardados(supabase, deFicha, dia, ruta.resumen.efectivo.map((e) => e.tienda), ruta.cierre);
+  return <CierreDia key={`${ficha?.courier ?? ""}|${dia}`} depositos={depositos} fichas={fichas} ficha={ficha} nombreCompleto={cuenta.nombre} nombre={nombre} dia={dia} hoy={hoy} seEnvia={puedeMarcar(dia, hoy)} diaTexto={diaLargo(dia)} resumen={ruta.resumen} cierre={ruta.cierre} principal={await esEspacioPrincipal()} />;
 }

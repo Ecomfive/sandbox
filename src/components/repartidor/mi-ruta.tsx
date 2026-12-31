@@ -13,7 +13,7 @@ import { HojaLlamada } from "./hoja-llamada";
 import { AvisosRepartidor } from "./avisos";
 import type { AvisoRepartidor } from "@/lib/despacho/avisos-repartidor-servidor";
 import { EnlaceCliente, useVistaPanel } from "./vista";
-import { EstadoConexion, NavRepartidor, PastillaEstado, consultaDia, enlaceMapa, telefonoLimpio } from "./piezas";
+import { EstadoConexion, NavRepartidor, PastillaEstado, PastillaPrecio, PastillaTienda, SelectorDia, consultaDia, enlaceMapa, telefonoLimpio } from "./piezas";
 
 /**
  * «Mi ruta de hoy» (pantalla 1 del prototipo aprobado): el avance del día, los contadores, lo cobrado (el efectivo por tienda) y los pedidos en tres
@@ -26,7 +26,7 @@ export function MiRuta({
   dia,
   hoy,
   diaTexto,
-  dias,
+  seMarca,
   pedidos,
   resumen,
   avisos = [],
@@ -37,8 +37,8 @@ export function MiRuta({
   dia: string;
   hoy: string;
   diaTexto: string;
-  /** Los días de la semana en curso (de lunes a hoy), para el selector. */
-  dias: { iso: string; texto: string; marca: boolean }[];
+  /** Si ese día todavía se puede marcar (hoy y los dos anteriores, dentro de la semana). */
+  seMarca: boolean;
   pedidos: PedidoRuta[];
   resumen: ResumenCierre;
   /** Los avisos de atención al cliente sin «Entendido» (App 7). */
@@ -49,7 +49,6 @@ export function MiRuta({
 }) {
   const { base } = useVistaPanel();
   const consulta = consultaDia(dia, hoy, ficha?.courier);
-  const seMarca = dias.find((d) => d.iso === dia)?.marca ?? false;
   const [pestana, setPestana] = useState<Seccion>("ruta");
   const [llamando, setLlamando] = useState<string | null>(null);
   // Buscador (29 dic 2026): con texto busca en todos los pedidos del día (en ruta, entregados y no entregados), no solo en la pestaña abierta.
@@ -100,21 +99,7 @@ export function MiRuta({
       <div className="flex flex-col gap-3 px-3.5 pt-3.5">
         {avisos.length > 0 && <AvisosRepartidor avisos={avisos} />}
         <FichasCarga fichas={fichas} actual={ficha?.courier ?? null} dia={dia} hoy={hoy} />
-        {/* Los días de la semana en curso (24 nov 2026): cada lunes empieza de nuevo. Lo de días que ya no se marcan se ve en solo lectura. */}
-        {dias.length > 1 && (
-          <nav aria-label="Días de la semana" className="-mx-3.5 flex gap-1.5 overflow-x-auto px-3.5">
-            {dias.map((d) => (
-              <Link
-                key={d.iso}
-                href={`${base}${consultaDia(d.iso, hoy, ficha?.courier)}`}
-                aria-current={d.iso === dia ? "page" : undefined}
-                className={`flex min-h-9 shrink-0 items-center rounded-full border px-3 text-[13px] whitespace-nowrap no-underline ${d.iso === dia ? "border-primario bg-primario-suave font-semibold text-[#5b2386]" : "border-[#e3e3e3] bg-white font-medium text-[#3f3f46]"}`}
-              >
-                {d.texto}
-              </Link>
-            ))}
-          </nav>
-        )}
+        <SelectorDia dia={dia} hoy={hoy} ficha={ficha?.courier} />
         {!seMarca && <p className="m-0 rounded-[10px] bg-[#fef3c7] px-3 py-2 text-xs text-[#8a4b08]">Este día ya no se puede marcar desde el panel: solo se ve. Si falta algo, avísale a Soporte.</p>}
         <div className="grid grid-cols-4 gap-2">
           {[
@@ -137,7 +122,7 @@ export function MiRuta({
             {resumen.efectivo.length > 0 && <span className="text-[10px] leading-tight text-[#5b2386]">{resumen.efectivo.map((e) => `${e.tienda} ${e.monto.toFixed(2)}`).join(" · ")}</span>}
           </div>
           <div className="flex flex-col gap-0.5">
-            <span className="text-[11px] text-[#5b2386]">Yappy · MiPOS · transf.</span>
+            <span className="text-[11px] text-[#5b2386]">Yappy, tarjeta y transf.</span>
             <b className="text-[15px]">{plata(resumen.digitalesTotal)}</b>
           </div>
           <div className="flex flex-col gap-0.5">
@@ -212,7 +197,7 @@ export function MiRuta({
         )}
         {!buscando && lista.length === 0 && (
           <p className="m-0 rounded-[14px] border border-dashed border-[#dcc6f3] bg-white px-4 py-6 text-center text-sm text-[#636363]">
-            {pestana === "ruta" ? (resumen.pedidos ? "No te quedan pedidos en ruta." : "Todavía no tienes pedidos asignados hoy.") : "Nada por aquí todavía."}
+            {pestana === "ruta" ? (resumen.pedidos ? "No te quedan pedidos en ruta." : dia === hoy ? "Todavía no tienes pedidos asignados hoy." : "Ese día no tuviste pedidos.") : "Nada por aquí todavía."}
           </p>
         )}
         {!buscando && pestana === "ruta" && ruta && (
@@ -234,14 +219,16 @@ export function MiRuta({
             <div key={p.itemId} className="flex flex-col gap-1.5 rounded-[14px] border border-[#e3e3e3] bg-white px-3 py-2.5">
               <Link href={`${base}/pedido/${p.itemId}${consulta}`} className="flex flex-col gap-1.5 text-[#18181b] no-underline">
                 <span className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-2">
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     {orden > 0 && <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primario text-xs font-bold text-white">{orden}</span>}
                     <b className="text-[15px]">#{p.numero}</b>
-                    <span className="rounded-full bg-primario-suave px-2 py-0.5 text-[11px] font-semibold text-[#5b2386]">{(p.tienda ?? "Sin tienda").toUpperCase()}</span>
+                    <PastillaTienda tienda={p.tienda} />
+                    {fichas.length > 1 && ficha && <span className="rounded-full border border-[#dcc6f3] px-2 py-px text-[11px] font-semibold text-[#5b2386]">{ficha.titulo}</span>}
                     {p.seccion !== "ruta" && <PastillaEstado estado={p.estado} formaPago={p.formaPago} />}
                   </span>
                   <b className="text-[15px]">{p.prepago === "espera" ? "No entregar" : p.prepago === "todo" ? "No cobrar" : plata(monto)}</b>
                 </span>
+                {p.seccion === "ruta" && <PastillaPrecio precio={p.precio} />}
                 <span className="truncate text-[13px] text-[#3f3f46]">{p.productos.length ? `${p.productos[0]}${p.productos.length > 1 ? ` +${p.productos.length - 1}` : ""}` : "Productos: en la ficha del pedido"}</span>
                 {p.seccion === "ruta" && dia === hoy && <span className={`self-start rounded-md px-1.5 py-px text-[11px] font-semibold ${p.llamada?.resultado === "espera" ? "bg-primario text-white" : "bg-primario-suave text-[#5b2386]"}`}>{textoLlamada(p.llamada)}</span>}
               </Link>

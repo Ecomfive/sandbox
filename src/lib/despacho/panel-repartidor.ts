@@ -16,7 +16,7 @@ export function seccionDe(estado: string | null | undefined): Seccion {
 export const FORMAS_PAGO = [
   { id: "efectivo", nombre: "Efectivo", etiqueta: "EFECTIVO" },
   { id: "yappy", nombre: "Yappy", etiqueta: "YAPPY" },
-  { id: "mipos", nombre: "MiPOS (tarjeta)", etiqueta: "MiPOS" },
+  { id: "mipos", nombre: "Punto de venta", etiqueta: "MiPOS" },
   { id: "transferencia", nombre: "Transferencia", etiqueta: "TRANSFERENCIA" },
 ] as const;
 export type FormaPago = (typeof FORMAS_PAGO)[number]["id"];
@@ -34,7 +34,7 @@ export function formasDelPedido(tienda: string | null | undefined, opciones: { y
 
 /** Las formas, en palabras, para la ficha: «efectivo, Yappy o transferencia». */
 export function formasEnTexto(formas: readonly FormaPago[]): string {
-  const nombres = formas.map((id) => (id === "mipos" ? "MiPOS" : id === "yappy" ? "Yappy" : id));
+  const nombres = formas.map((id) => (id === "mipos" ? "punto de venta" : id === "yappy" ? "Yappy" : id));
   return nombres.length > 1 ? `${nombres.slice(0, -1).join(", ")} o ${nombres.at(-1)}` : (nombres[0] ?? "");
 }
 
@@ -119,7 +119,7 @@ export function tipoReparto(formaPago: string | null | undefined): TipoReparto |
 /** Lo que hay que hacer en un cambio, retiro o complemento («CAMBIO: Retirar: … · Entregar: …» → «Retirar: … · Entregar: …»). */
 export const instruccionesReparto = (comentario: string | null | undefined) => (comentario ?? "").replace(/^\s*(CAMBIO|RETIRO|COMPLEMENTO)\s*:\s*/i, "").trim() || null;
 
-const NOMBRES_FORMA: Record<string, string> = { EFECTIVO: "Efectivo", YAPPY: "Yappy", MIPOS: "MiPOS", TRANSFERENCIA: "Transf." };
+const NOMBRES_FORMA: Record<string, string> = { EFECTIVO: "Efectivo", YAPPY: "Yappy", MIPOS: "Punto de venta", TRANSFERENCIA: "Transf." };
 
 /** La tienda como se lee en el panel («NUVO» → «Nuvo», «CLICKSI» → «ClickSi»). */
 export function tituloTienda(t: string | null | undefined): string {
@@ -140,6 +140,17 @@ export interface FilaPanel {
   prepago?: "todo" | "parte" | "espera" | null;
   /** Cuántas fotos tiene (comprobante del pago o evidencia del fallido). */
   comprobantes: number;
+  /** La propina que le dieron en ese pedido (de su comentario, `propinaDeFila`). */
+  propina?: number;
+}
+
+/** Lo de cada tienda en el cierre (31 dic 2026, pedido de María José: además del total). */
+export interface CierrePorTienda {
+  tienda: string;
+  entregados: number;
+  porDevolver: number;
+  fallidos: number;
+  propinas: number;
 }
 
 export interface ResumenCierre {
@@ -155,7 +166,10 @@ export interface ResumenCierre {
   digitalesTotal: number;
   digitalesPedidos: number;
   digitalesConComprobante: number;
-  pago: { pedidos: number; monto: number; tarifa: number | null; detalle?: string[] };
+  /** Los cierres guardados antes del 31 dic 2026 no lo tienen. */
+  porTienda?: CierrePorTienda[];
+  /** `porAprobar`: los fallidos con evidencia que Despacho todavía no revisa y lo que suman si los aprueba. */
+  pago: { pedidos: number; monto: number; tarifa: number | null; detalle?: string[]; porAprobar?: { fallidos: number; monto: number } };
   /** Efectivo de Oferfy y Kenku en un solo depósito (28 dic 2026): las dos tiendas van a la misma cuenta. */
   depositoJunto?: boolean;
 }
@@ -189,13 +203,23 @@ export function resumenCierre(filas: FilaPanel[]): ResumenCierre {
   const efectivo = new Map<string, { pedidos: number; monto: number }>();
   const digitales = new Map<string, Map<string, { pedidos: number; monto: number }>>();
   const tarifas = new Set<number>();
+  const porTienda = new Map<string, CierrePorTienda>();
   for (const f of filas) {
+    const nombre = tituloTienda(f.tienda);
+    const t = porTienda.get(nombre) ?? { tienda: nombre, entregados: 0, porDevolver: 0, fallidos: 0, propinas: 0 };
+    porTienda.set(nombre, t);
+    t.propinas = redondo(t.propinas + (f.propina ?? 0));
     const estado = (f.estado ?? "").toUpperCase();
     const seccion = seccionDe(estado);
     if (seccion === "ruta") r.enRuta++;
-    if (estado === "POSPUESTO") r.pospuestos++;
+    if (estado === "ENTREGADO") t.entregados++;
+    if (estado === "POSPUESTO") {
+      r.pospuestos++;
+      t.porDevolver++;
+    }
     if (estado === "FALLIDO") {
       r.fallidos++;
+      t.fallidos++;
       if (f.comprobantes > 0) r.fallidosConEvidencia++;
     }
     const pagado = estado === "ENTREGADO" || (estado === "FALLIDO" && f.comprobantes > 0);
@@ -237,6 +261,7 @@ export function resumenCierre(filas: FilaPanel[]): ResumenCierre {
       monto: redondo([...porForma.values()].reduce((t, d) => t + d.monto, 0)),
     }))
     .sort((a, b) => b.monto - a.monto);
+  r.porTienda = [...porTienda.values()].sort((a, b) => a.tienda.localeCompare(b.tienda));
   r.efectivoTotal = redondo(r.efectivoTotal);
   r.digitalesTotal = redondo(r.digitalesTotal);
   r.pago.monto = redondo(r.pago.monto);
@@ -275,17 +300,11 @@ export function inicioSemana(iso: string): string {
   return sumarDias(iso, -((dia + 6) % 7));
 }
 
-/**
- * Los días que el repartidor puede ver (24 nov 2026, pedido de Hernán: «que vean lo de la semana en curso y al iniciar los lunes se les quite lo de la
- * semana pasada»): de lunes a hoy. `marca`: si ese día todavía se puede marcar (hoy y los dos anteriores, sin salir de la semana).
- */
-export function diasDeLaSemana(hoy: string): { iso: string; texto: string; hoy: boolean; marca: boolean }[] {
-  const dias: { iso: string; texto: string; hoy: boolean; marca: boolean }[] = [];
-  for (let d = inicioSemana(hoy); d <= hoy; d = sumarDias(d, 1)) {
-    dias.push({ iso: d, texto: d === hoy ? "Hoy" : `${diaLargo(d).slice(0, 3)} ${d.slice(8, 10)}`, hoy: d === hoy, marca: puedeMarcar(d, hoy) });
-  }
-  return dias;
-}
+/** Hasta cuántos días atrás deja mirar el selector de fecha de la app. */
+export const DIAS_ATRAS = 90;
+
+/** El primer día que se puede mirar en la app. */
+export const primerDiaVisible = (hoy: string) => sumarDias(hoy, -DIAS_ATRAS);
 
 /** Si un día se puede marcar desde el panel: hoy y los dos anteriores, sin salir de la semana en curso. */
 export function puedeMarcar(dia: string, hoy: string): boolean {
@@ -293,7 +312,11 @@ export function puedeMarcar(dia: string, hoy: string): boolean {
   return dia >= desde && dia <= hoy;
 }
 
-/** El día que mira el panel: el pedido si es de la semana en curso (de lunes a hoy); si no, hoy. */
+/**
+ * El día que mira el panel: siempre hoy, salvo que elija otro en el selector de fecha (31 dic 2026, pedido de María José: poder volver a cualquier día y ver su
+ * cierre; antes solo la semana en curso). Los días que ya no se marcan (`puedeMarcar`) se ven en solo lectura.
+ */
 export function diaVisible(pedido: unknown, hoy: string): string {
-  return typeof pedido === "string" && /^\d{4}-\d{2}-\d{2}$/.test(pedido) && pedido <= hoy && pedido >= inicioSemana(hoy) ? pedido : hoy;
+  if (typeof pedido !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(pedido) || Number.isNaN(Date.parse(`${pedido}T12:00:00Z`))) return hoy;
+  return pedido <= hoy && pedido >= primerDiaVisible(hoy) ? pedido : hoy;
 }

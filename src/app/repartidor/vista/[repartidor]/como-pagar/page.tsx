@@ -1,5 +1,5 @@
 import { ComoPagar } from "@/components/repartidor/como-pagar";
-import { cuentasConQr } from "@/lib/despacho/como-pagar-servidor";
+import { cuentasConQr, usaMiposDe } from "@/lib/despacho/como-pagar-servidor";
 import { leerConsultaComoPagar } from "@/lib/despacho/como-pagar-pagina";
 import { createServiceClient } from "@/lib/supabase/server";
 import { baseVista, cuentaDeVista } from "../cuenta";
@@ -10,5 +10,7 @@ export const dynamic = "force-dynamic";
 export default async function PaginaVistaComoPagar({ params, searchParams }: { params: Promise<{ repartidor: string }>; searchParams: Promise<{ g?: string; volver?: string }> }) {
   const cuenta = await cuentaDeVista(params);
   const { inicial, volver } = leerConsultaComoPagar(await searchParams, baseVista(cuenta.courier));
-  return <ComoPagar cuentas={await cuentasConQr(createServiceClient())} inicial={inicial} volver={volver} />;
+  const supabase = createServiceClient();
+  const [cuentas, puntoVenta] = await Promise.all([cuentasConQr(supabase), usaMiposDe(supabase, cuenta.courier)]);
+  return <ComoPagar cuentas={cuentas} puntoVenta={puntoVenta} inicial={inicial} volver={volver} />;
 }

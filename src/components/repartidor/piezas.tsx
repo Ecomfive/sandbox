@@ -1,7 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useListasEspacio } from "@/components/espacio-contexto";
+import type { PedidoPrecio } from "@/lib/despacho/otro-precio";
+import { plata, primerDiaVisible } from "@/lib/despacho/panel-repartidor";
+import { consultaDia } from "./consulta-dia";
 import { useVistaPanel } from "./vista";
 
 // Piezas del panel del repartidor (24 nov 2026), con los colores y medidas del prototipo aprobado: morado del sistema (#8a35c9), suave #f3ecfc, borde
@@ -37,7 +42,67 @@ export function EstadoConexion() {
   return <span className="rounded-full bg-white/20 px-2.5 py-1.5 text-xs font-semibold">{enLinea ? "En línea · guardado" : "Sin señal"}</span>;
 }
 
-export { consultaDia } from "./consulta-dia";
+export { consultaDia };
+
+/**
+ * «Hoy» y el selector de fecha (31 dic 2026, pedido de María José: en lugar de un botón por día). La app abre siempre en hoy; con el selector se vuelve a
+ * cualquier día anterior, en Mi ruta y en Cierre del día.
+ */
+export function SelectorDia({ dia, hoy, ficha = null, ruta = "" }: { dia: string; hoy: string; ficha?: string | null; ruta?: "" | "/cierre" }) {
+  const router = useRouter();
+  const { base } = useVistaPanel();
+  return (
+    <div className="flex items-center gap-2">
+      <Link
+        href={`${base}${ruta}${consultaDia(hoy, hoy, ficha)}`}
+        aria-current={dia === hoy ? "date" : undefined}
+        className={`flex min-h-11 items-center rounded-xl border px-4 text-sm font-semibold no-underline ${dia === hoy ? "border-primario bg-primario text-white" : "border-[#dcc6f3] bg-white text-[#5b2386]"}`}
+      >
+        Hoy
+      </Link>
+      <label className="flex min-h-11 flex-1 items-center justify-between gap-2 rounded-xl border border-[#dcc6f3] bg-white px-3 text-[13px] text-[#636363]">
+        Ver otro día
+        <input
+          type="date"
+          value={dia}
+          min={primerDiaVisible(hoy)}
+          max={hoy}
+          onChange={(e) => {
+            const d = e.target.value;
+            if (/^\d{4}-\d{2}-\d{2}$/.test(d) && d <= hoy && d >= primerDiaVisible(hoy)) router.push(`${base}${ruta}${consultaDia(d, hoy, ficha)}`);
+          }}
+          className="min-h-10 border-0 bg-transparent text-right text-sm font-semibold text-[#18181b] outline-0"
+        />
+      </label>
+    </div>
+  );
+}
+
+/** El color de cada tienda (31 dic 2026, pedido de María José: que se reconozca de un vistazo): Oferfy verde, Kenku azul, Nuvo negro y ClickSi amarillo. Solo en el Espacio 1. */
+const COLOR_TIENDA: Record<string, string> = {
+  OFERFY: "bg-[#15803d] text-white",
+  KENKU: "bg-[#1d4ed8] text-white",
+  NUVO: "bg-black text-white",
+  CLICKSI: "bg-[#facc15] text-[#18181b]",
+};
+
+export function PastillaTienda({ tienda }: { tienda: string | null }) {
+  const { principal } = useListasEspacio();
+  const t = (tienda ?? "").trim().toUpperCase();
+  return <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${(principal && COLOR_TIENDA[t]) || "bg-primario-suave text-[#5b2386]"}`}>{t || "SIN TIENDA"}</span>;
+}
+
+/** Cómo va «El cliente dice otro precio», junto a la tienda (31 dic 2026): en revisión o la respuesta de atención al cliente, sin abrir el pedido. */
+export function PastillaPrecio({ precio }: { precio: PedidoPrecio | null }) {
+  if (!precio) return null;
+  const [texto, clase] =
+    precio.estado === "pendiente"
+      ? ["Precio en revisión", "bg-[#fef3c7] text-[#8a4b08]"]
+      : precio.estado === "aprobado"
+        ? [`Aprobado: cobra ${plata(precio.aprobado)}`, "bg-[#dcfce7] text-[#15803d]"]
+        : [`No aprobado: cobra ${plata(precio.original)}`, "bg-[#ffe4e6] text-[#be123c]"];
+  return <span className={`self-start rounded-md px-1.5 py-0.5 text-[11px] font-bold ${clase}`}>{texto}</span>;
+}
 
 /**
  * La barra de abajo: «Mi ruta» y «Cierre del día» (del día que se está mirando), «Cómo pagar» (28 dic 2026: el QR y la cuenta de cada tienda para

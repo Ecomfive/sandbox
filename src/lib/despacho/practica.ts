@@ -1,0 +1,17 @@
+// App de deliverys › modo práctica (31 dic 2026, pedido de María José): hasta el domingo 3 de enero de 2027 los deliverys entran solo a conocerla y siguen
+// marcando en Monday. Todo se puede tocar, pero nada se guarda ni cambia Monday. El lunes 4, cuando Despacho empieza en el sistema, se apaga solo. El usuario
+// de prueba no está en práctica: sus pedidos son inventados. Puro, con prueba.
+
+import { REPARTIDOR_PRUEBA } from "./etiquetas";
+import { diaLargo, nombreRepartidor } from "./panel-repartidor";
+
+/** El primer día en que lo que marcan los deliverys se guarda (Panamá). */
+export const APP_REAL_DESDE = "2027-01-04";
+
+export const esCuentaPrueba = (cuenta: { courier: string }): boolean => nombreRepartidor(cuenta.courier) === REPARTIDOR_PRUEBA;
+
+export const enPractica = (cuenta: { courier: string }, hoy: string): boolean => hoy < APP_REAL_DESDE && !esCuentaPrueba(cuenta);
+
+export const AVISO_PRACTICA = "Modo práctica: no se guardó nada. Márcalo en Monday, como siempre.";
+
+export const TEXTO_PRACTICA = `Hasta el ${diaLargo(APP_REAL_DESDE).toLowerCase()} nada de lo que toques se guarda ni cambia Monday. Sigue marcando en Monday.`;

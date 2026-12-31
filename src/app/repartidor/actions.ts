@@ -15,6 +15,9 @@ import { motivoDevuelto, planParcial } from "@/lib/despacho/entrega-parcial";
 import { COLUMNAS_PAGO, type PagoDePedido } from "@/lib/tienda/pago-anticipado";
 import { leerRecogido, motivoNoRecogidoDespacho } from "@/lib/despacho/avisos-repartidor";
 import { leerPrecioCliente } from "@/lib/despacho/otro-precio";
+import { AVISO_PRACTICA, enPractica } from "@/lib/despacho/practica";
+import { carpetaDepositos, nombreDeposito } from "@/lib/despacho/depositos";
+import { depositosGuardados } from "@/lib/despacho/depositos-servidor";
 import { registrarCaso } from "@/lib/postventa/servidor";
 import { etiquetaLimpia } from "@/lib/despacho/etiquetas";
 import { cargarCuentasPago, usaMiposDe } from "@/lib/despacho/como-pagar-servidor";
@@ -65,6 +68,7 @@ async function frenado(cuenta: CuentaRepartidor): Promise<boolean> {
 async function filaDelRepartidor(itemId: string): Promise<{ supabase: Supabase; cuenta: CuentaRepartidor; fila: Record<string, unknown> } | { error: string }> {
   const cuenta = await conCuenta();
   if (!cuenta) return SIN_SESION as { error: string };
+  if (enPractica(cuenta, hoyPanama())) return { error: AVISO_PRACTICA };
   if (await frenado(cuenta)) return { error: DEMASIADAS_ACCIONES };
   if (!esItem(itemId)) return { error: "Pedido no válido." };
   const supabase = createServiceClient();
@@ -148,6 +152,7 @@ function actualizarPedidosDespues(cuenta: CuentaRepartidor) {
 export async function entenderAviso(avisoId: string): Promise<Resultado> {
   const cuenta = await conCuenta();
   if (!cuenta) return SIN_SESION as { error: string };
+  if (enPractica(cuenta, hoyPanama())) return { error: AVISO_PRACTICA };
   if (!/^[0-9a-f-]{36}$/i.test(String(avisoId))) return { error: "Aviso no válido." };
   const supabase = createServiceClient();
   const { data: aviso } = await supabase.from("despacho_avisos").select("id, item_id, courier, visto_en").eq("id", avisoId).maybeSingle();
@@ -325,7 +330,7 @@ export async function entregarPedido(itemId: string, datos: FormData): Promise<R
     const tienda = etiquetaLimpia("tienda", fila.tienda_texto as string | null);
     const [{ cuentas }, usaMipos] = await Promise.all([cargarCuentasPago(supabase), usaMiposDe(supabase, cuenta.courier)]);
     if (!formasDelPedido(tienda, { yappy: cuentas[grupoDeTienda(tienda)].yappy, usaMipos }).includes(forma)) {
-      return { error: forma === "yappy" ? "Esta tienda no cobra por Yappy: efectivo o transferencia." : forma === "mipos" ? "En este pedido no se cobra con MiPOS." : "Elige cómo pagó el cliente." };
+      return { error: forma === "yappy" ? "Esta tienda no cobra por Yappy: efectivo o transferencia." : forma === "mipos" ? "En este pedido no se cobra con punto de venta." : "Elige cómo pagó el cliente." };
     }
   }
   const t = pagado || sinCobro ? "0" : String(datos.get("monto") ?? "").trim().replace(/[$\s,]/g, "");
@@ -338,6 +343,10 @@ export async function entregarPedido(itemId: string, datos: FormData): Promise<R
   const propina = propinaCruda ? Number(propinaCruda) : 0;
   if (!Number.isFinite(propina) || propina < 0 || propina > 100) return { error: "Revisa la propina (de $0 a $100)." };
   const escrito = [escritoRepartidor, propina > 0 ? `$${(Math.round(propina * 100) / 100).toFixed(2).replace(/\.00$/, "")} PROPINA` : ""].filter(Boolean).join(" · ") || null;
+  // El comprobante es de esta entrega (31 dic 2026): las fotos que la fila ya traía de Monday no cuentan; solo si se corrige algo ya entregado desde aquí.
+  const traeFoto = datos.getAll("foto").some((a) => a instanceof File && a.size > 0);
+  const yaTiene = fila.estado === "ENTREGADO" && ((fila.comprobantes as string[] | null) ?? []).length > 0;
+  if (!pagado && !sinCobro && forma !== "efectivo" && !traeFoto && !yaTiene) return { error: "Toma la foto del comprobante: sin ella no se puede confirmar." };
   // Cambio o retiro (29 dic 2026, App 6): «¿Te lo entregó?». Sí, con la foto del producto anterior (lo protege); no, con el motivo.
   const recoge = (tipo === "CAMBIO" || tipo === "RETIRO") && "recogido" in fila;
   const recogido = recoge ? leerRecogido(datos.get("recogido"), datos.get("motivo_recogido"), datos.get("otro_recogido")) : null;
@@ -356,7 +365,6 @@ export async function entregarPedido(itemId: string, datos: FormData): Promise<R
   }
   const fotos = await subirFotos(supabase, itemId, (fila.comprobantes as string[] | null) ?? [], datos);
   if ("error" in fotos) return fotos;
-  if (!pagado && !sinCobro && forma !== "efectivo" && fotos.lista.length === 0) return { error: "Toma la foto del comprobante." };
   if (fotoRecogido) fotos.lista = [...fotos.lista, fotoRecogido].slice(-10);
   const devueltas = parcial ? await crearDevueltas(supabase, cuenta, r.fila, parcial) : [];
   if (parcial && devueltas === null) return { error: "No se pudo guardar lo que no se entregó. Vuelve a probar." };
@@ -529,6 +537,70 @@ export async function registrarLlamada(itemId: string, datos: FormData): Promise
   return {};
 }
 
+/** La carga del cierre: con varias (Ciudad y Zona 5), la que dice la app, que tiene que ser suya; una app sin actualizar no la dice y no se adivina. */
+async function cuentaDeCarga(supabase: Supabase, deSesion: CuentaRepartidor, dia: string, datos: FormData): Promise<{ cuenta: CuentaRepartidor } | { error: string }> {
+  if (deSesion.couriers.length <= 1) return { cuenta: deSesion };
+  const { fichas } = await cargarFichas(supabase, deSesion, dia, null).catch(() => ({ fichas: null }));
+  if (!fichas) return { error: "No se pudieron leer tus pedidos. Vuelve a probar." };
+  const pedida = String(datos.get("ficha") ?? "");
+  const ficha = fichas.length === 1 && !pedida ? fichas[0] : fichas.find((f) => f.courier === pedida);
+  if (fichas.length && !ficha) return { error: "Toca «Actualizar» en Mi ruta y envía el cierre de cada carga por separado." };
+  return { cuenta: ficha ? cuentaDeFicha(deSesion, ficha.courier) : deSesion };
+}
+
+/**
+ * La foto de un depósito, apenas se elige (31 dic 2026, pedido de María José: al salir de la pantalla se perdían). Queda guardada antes de enviar el cierre y,
+ * si el cierre ya se había enviado, también en él. Sin foto nueva, solo cambia «Hice un solo depósito» de la que ya está.
+ */
+export async function guardarDeposito(dia: string, datos: FormData): Promise<Resultado> {
+  const deSesion = await conCuenta();
+  if (!deSesion) return SIN_SESION;
+  if (enPractica(deSesion, hoyPanama())) return { error: AVISO_PRACTICA };
+  if (await frenado(deSesion)) return { error: DEMASIADAS_ACCIONES };
+  if (!esDia(dia) || !puedeMarcar(dia, hoyPanama())) return { error: "Ese día ya no se puede cambiar desde el panel." };
+  const supabase = createServiceClient();
+  const deCarga = await cuentaDeCarga(supabase, deSesion, dia, datos);
+  if ("error" in deCarga) return deCarga;
+  const { cuenta } = deCarga;
+  const ruta = await cargarRuta(supabase, cuenta, dia);
+  if (ruta.cierre?.estado === "validado") return { error: "Soporte ya validó este cierre." };
+  const tienda = String(datos.get("tienda") ?? "");
+  const tiendas = ruta.resumen.efectivo.map((e) => e.tienda);
+  if (!tiendas.includes(tienda)) return { error: "Esa tienda no tiene efectivo por depositar ese día." };
+  const [primera, segunda] = TIENDAS_DEPOSITO_JUNTO as readonly string[];
+  const junto = datos.get("junto") === "1" && tienda === primera && tiendas.includes(segunda);
+  const carpeta = carpetaDepositos(cuenta.id, dia, cuenta.courier);
+  const archivo = datos.get("foto");
+  let guardado: string;
+  if (archivo instanceof File && archivo.size > 0) {
+    const ext = TIPOS[archivo.type];
+    if (!ext) return { error: "Solo fotos (JPG, PNG, WEBP, HEIC) o PDF." };
+    if (archivo.size > 10 * 1024 * 1024) return { error: "La foto pasa de 10 MB." };
+    guardado = `${carpeta}/${nombreDeposito(tienda, junto, Date.now(), ext)}`;
+    const { error } = await supabase.storage.from(BUCKET).upload(guardado, archivo, { contentType: archivo.type, upsert: false });
+    if (error) return { error: "No se pudo subir la foto del depósito. Revisa la señal y vuelve a probar." };
+  } else {
+    const ya = (await depositosGuardados(supabase, cuenta, dia, [tienda], ruta.cierre, false))[0];
+    if (!ya || ya.junto === junto) return {};
+    const viejo = ya.archivo.replace(/^storage:/, "");
+    guardado = `${carpeta}/${nombreDeposito(tienda, junto, Date.now(), viejo.split(".").at(-1) ?? "jpg")}`;
+    const { error } = await supabase.storage.from(BUCKET).copy(viejo, guardado);
+    if (error) return { error: "No se pudo guardar. Vuelve a probar." };
+  }
+  if (ruta.cierre) {
+    const nuevo = `storage:${guardado}`;
+    const depositos = ruta.cierre.depositos.map((d) => {
+      if (d.tienda === tienda) return { tienda: d.tienda, monto: d.monto, archivo: nuevo, ...(junto ? { junto: true } : {}) };
+      if (tienda === primera && d.tienda === segunda) return junto ? { tienda: d.tienda, monto: d.monto, archivo: nuevo, junto: true } : { tienda: d.tienda, monto: d.monto, archivo: d.junto ? null : d.archivo };
+      return d;
+    });
+    const { error } = await supabase.from("despacho_cierres").update({ depositos }).eq("id", ruta.cierre.id).neq("estado", "validado");
+    if (error) return { error: "La foto se guardó, pero no se pudo poner en el cierre: vuelve a enviarlo." };
+  }
+  for (const p of [...RUTAS, "/repartidor/cierre"]) revalidatePath(p);
+  return {};
+}
+
 /**
  * «Enviar cierre a Soporte»: el resumen del día lo arma el servidor con las filas (no el navegador). No se envía con pedidos en ruta; cada tienda con
  * efectivo puede llevar la foto de su depósito. Si Soporte lo devolvió, se vuelve a enviar; uno validado ya no se cambia.
@@ -536,20 +608,14 @@ export async function registrarLlamada(itemId: string, datos: FormData): Promise
 export async function enviarCierre(dia: string, datos: FormData): Promise<Resultado> {
   const deSesion = await conCuenta();
   if (!deSesion) return SIN_SESION;
+  if (enPractica(deSesion, hoyPanama())) return { error: AVISO_PRACTICA };
   if (await frenado(deSesion)) return { error: DEMASIADAS_ACCIONES };
   if (!esDia(dia) || !puedeMarcar(dia, hoyPanama())) return { error: "Ese día ya no se puede cerrar desde el panel." };
   const supabase = createServiceClient();
-  // Con varias cargas (Deimibel: Ciudad y Zona 5), un cierre por cada una (30 dic 2026). La que manda la app tiene que ser suya; una app sin actualizar no la
-  // dice y no se adivina.
-  let cuenta = deSesion;
-  if (deSesion.couriers.length > 1) {
-    const { fichas } = await cargarFichas(supabase, deSesion, dia, null).catch(() => ({ fichas: null }));
-    if (!fichas) return { error: "No se pudieron leer tus pedidos. Vuelve a probar." };
-    const pedida = String(datos.get("ficha") ?? "");
-    const ficha = fichas.length === 1 && !pedida ? fichas[0] : fichas.find((f) => f.courier === pedida);
-    if (fichas.length && !ficha) return { error: "Toca «Actualizar» en Mi ruta y envía el cierre de cada carga por separado." };
-    if (ficha) cuenta = cuentaDeFicha(deSesion, ficha.courier);
-  }
+  // Con varias cargas (Deimibel: Ciudad y Zona 5), un cierre por cada una (30 dic 2026).
+  const deCarga = await cuentaDeCarga(supabase, deSesion, dia, datos);
+  if ("error" in deCarga) return deCarga;
+  const { cuenta } = deCarga;
   const ruta = await cargarRuta(supabase, cuenta, dia);
   if (ruta.faltaMigracion) return { error: "Falta correr en Supabase la migración 0362 (panel del repartidor)." };
   if (!ruta.pedidos.length) return { error: "No tienes pedidos ese día." };
@@ -559,6 +625,7 @@ export async function enviarCierre(dia: string, datos: FormData): Promise<Result
   // Oferfy y Kenku en un solo depósito (28 dic 2026, pedido de María José: van a la misma cuenta): una foto, la de Oferfy, vale para las dos.
   const tiendasJunto = TIENDAS_DEPOSITO_JUNTO as readonly string[];
   const junto = datos.get("junto") === "1" && tiendasJunto.every((t) => ruta.resumen.efectivo.some((e) => e.tienda === t));
+  const guardados = await depositosGuardados(supabase, cuenta, dia, ruta.resumen.efectivo.map((e) => e.tienda), ruta.cierre, false);
   const efectivo = [...ruta.resumen.efectivo].sort((a, b) => Number(junto && b.tienda === tiendasJunto[0]) - Number(junto && a.tienda === tiendasJunto[0]));
   for (const e of efectivo) {
     if (junto && e.tienda === tiendasJunto[1]) {
@@ -566,13 +633,12 @@ export async function enviarCierre(dia: string, datos: FormData): Promise<Result
       continue;
     }
     const archivo = datos.get(`deposito:${e.tienda}`);
-    const anterior = ruta.cierre?.depositos.find((d) => d.tienda === e.tienda)?.archivo ?? null;
-    let guardado = anterior;
+    let guardado = guardados.find((d) => d.tienda === e.tienda)?.archivo ?? null;
     if (archivo instanceof File && archivo.size > 0) {
       const ext = TIPOS[archivo.type];
       if (!ext) return { error: "Solo fotos (JPG, PNG, WEBP, HEIC) o PDF." };
       if (archivo.size > 10 * 1024 * 1024) return { error: "Una foto pasa de 10 MB." };
-      const rutaArchivo = `cierres/${cuenta.id}/${dia}/${crypto.randomUUID()}.${ext}`;
+      const rutaArchivo = `${carpetaDepositos(cuenta.id, dia, cuenta.courier)}/${nombreDeposito(e.tienda, junto && e.tienda === tiendasJunto[0], Date.now(), ext)}`;
       const { error } = await supabase.storage.from(BUCKET).upload(rutaArchivo, archivo, { contentType: archivo.type, upsert: false });
       if (error) return { error: "No se pudo subir la foto del depósito." };
       guardado = `storage:${rutaArchivo}`;
