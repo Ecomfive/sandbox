@@ -7,6 +7,7 @@ import { sincronizarTablerosExtra } from "@/lib/monday/tableros-extra";
 import { createServiceClient } from "@/lib/supabase/server";
 import { actualizarEntregas } from "@/lib/tienda/actualizar-entregas";
 import { unirGuiasPorFactura } from "@/lib/tienda/guias-por-factura-datos";
+import { procesarLecturasHuerfanas } from "@/lib/tienda/procesar-siscore";
 import { marcarEntregadosEnShopify, quitarEntregadosDeshechos } from "@/lib/tienda/entregados-shopify";
 import { sincronizarConIcomflyDeLasTiendas } from "@/lib/tienda/drop-icomfly";
 import { repasarAdelantados } from "@/lib/tienda/adelantado-servidor";
@@ -32,7 +33,8 @@ const SISTEMA = { id: null, nombre: "Sistema (carga automática)" };
  *  4. avisa las novedades nuevas de Servientrega a las personas marcadas (1 dic 2026, migración 0382);
  *  5. pasa a «entregado» o «cancelado» en el sistema (Costa Rica) lo que iComfly ya cerró por Drop (16 dic 2026);
  *  6. deja «En espera» los pagados por adelantado que Conciliación todavía no acredita, y reintenta levantar la de los ya acreditados (27 dic 2026);
- *  7. completa una sola vez el precio de las líneas de los pedidos de diciembre (24 dic 2026; después, cada tienda se salta con una lectura).
+ *  7. guarda las lecturas de SISCORE que dejaron su archivo sin guardar porque la pestaña que las leía se tapó o se cerró (31 dic 2026);
+ *  8. completa una sola vez el precio de las líneas de los pedidos de diciembre (24 dic 2026; después, cada tienda se salta con una lectura).
  */
 async function atenderGet(request: Request) {
   if (!esPeticionDeCron(request)) return new NextResponse("Unauthorized", { status: 401 });
@@ -46,6 +48,8 @@ async function atenderGet(request: Request) {
     const monday = await sincronizarMonday(supabase, inicio + 40_000, null)
       .then(async (x) => [x.resumen, await sincronizarTablerosExtra(supabase, inicio + 55_000)].filter(Boolean).join(" "))
       .catch((e: unknown) => `Monday: ${e instanceof Error ? e.message : "falló"}`);
+    // Lo que la extensión de SISCORE subió y nadie guardó (31 dic 2026): se guarda antes de mover entregas, así lo de esta pasada ya cuenta.
+    const recuperadas = await procesarLecturasHuerfanas(supabase, Date.now() + 60_000).catch((e: unknown) => ({ error: e instanceof Error ? e.message : "falló" }));
     // Las guías sueltas cuya factura nombra el pedido se unen solas antes de mover entregas (28 dic 2026).
     const unidas = await unirGuiasPorFactura(supabase, { limite: 600 }).catch((e: unknown) => ({ error: e instanceof Error ? e.message : "falló" }));
     const entregas = await actualizarEntregas(supabase, "Carga programada", inicio + 80_000).then((x) => x.resumen).catch((e: unknown) => `Entregas: ${e instanceof Error ? e.message : "falló"}`);
@@ -71,7 +75,7 @@ async function atenderGet(request: Request) {
     const entregados = await marcarEntregadosEnShopify(supabase, fin).catch(falla);
     // Costa Rica (16 dic 2026): lo que iComfly (Drop) da por entregado pasa a entregado en el sistema (solo el sistema, no Shopify).
     const entregadosDrop = await iComflyEnMarcha;
-    const resumen = { monday, unidas, entregas, esperas, adelantados, guias, novedades, precios, deshechos, entregados, entregadosDrop, segundos: Math.round((Date.now() - inicio) / 1000) };
+    const resumen = { monday, recuperadas, unidas, entregas, esperas, adelantados, guias, novedades, precios, deshechos, entregados, entregadosDrop, segundos: Math.round((Date.now() - inicio) / 1000) };
     console.log("guias-shopify", JSON.stringify(resumen));
     return NextResponse.json({ ok: true, ...resumen });
   } catch (e) {

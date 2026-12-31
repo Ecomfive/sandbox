@@ -41,6 +41,8 @@ export interface LecturaSiscore {
   cliente: string;
   desde: string;
   hasta: string;
+  /** Cuántas veces pidió la extensión el informe (0.16.3: por ventanas); null si la extensión es anterior. */
+  ventanas: number | null;
   guias: GuiaLeida[];
 }
 
@@ -81,7 +83,7 @@ export function leerLecturaSiscore(v: unknown): LecturaSiscore | null {
       saltada: g.saltada === true,
     });
   }
-  return { leido_en: texto(o.leido_en, 40) ?? new Date().toISOString(), cliente, desde: dia(o.desde) ?? "", hasta: dia(o.hasta) ?? "", guias };
+  return { leido_en: texto(o.leido_en, 40) ?? new Date().toISOString(), cliente, desde: dia(o.desde) ?? "", hasta: dia(o.hasta) ?? "", ventanas: Number.isInteger(o.ventanas) && Number(o.ventanas) > 0 ? Number(o.ventanas) : null, guias };
 }
 
 /** Lo que sale del rastreo de cada guía: en una guía saltada no se escribe, para no borrar lo que ya está guardado. */

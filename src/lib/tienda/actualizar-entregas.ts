@@ -341,7 +341,7 @@ export async function corregirPorServientrega(supabase: SupabaseClient, limite =
  * tiendas), lo último de Monday y de SISCORE de cada una y aplica `cambioDeEntrega`. Cada cambio deja su evento en la orden. Si otra persona la movió
  * a la vez, no se pisa (la condición es que siga despachada).
  */
-export async function actualizarEntregas(supabase: SupabaseClient, quien = "Sistema", limite = Number.POSITIVE_INFINITY): Promise<{ entregadas: number; devueltas: number; resumen: string }> {
+export async function actualizarEntregas(supabase: SupabaseClient, quien = "Sistema", limite = Number.POSITIVE_INFINITY): Promise<{ entregadas: number; devueltas: number; resumen: string; pendientes: number }> {
   // Primero se deshacen las entregas que Monday quitó, así las que ahora dice devueltas se mueven en esta misma pasada.
   const deshechas = await deshacerEntregasDeMonday(supabase, limite);
   const textoDeshechas = deshechas ? ` ${deshechas} entregas se deshicieron porque Monday ya no las registra.` : "";
@@ -360,7 +360,7 @@ export async function actualizarEntregas(supabase: SupabaseClient, quien = "Sist
     ordenes.push(...((data ?? []) as OrdenParaEntrega[]));
     if ((data ?? []).length < 1000) break;
   }
-  if (!ordenes.length) return { entregadas: 0, devueltas: 0, resumen: `No hay órdenes despachadas.${textoDeshechas}${textoCorregidas}` };
+  if (!ordenes.length) return { entregadas: 0, devueltas: 0, pendientes: 0, resumen: `No hay órdenes despachadas.${textoDeshechas}${textoCorregidas}` };
   const ids = ordenes.map((o) => o.id);
   const fechaDe = new Map(ordenes.map((o) => [o.id, o.fecha]));
   const monday = new Map<string, DatoMonday & { clave: string }>();
@@ -455,7 +455,7 @@ export async function actualizarEntregas(supabase: SupabaseClient, quien = "Sist
   await conciliarSalidasVenta(supabase).catch(() => undefined);
   if (entregadas + devueltas + canceladas + deshechas + corregidas.reabiertas + corregidas.devueltas > 0)
     await supabase.from("historial_auditoria").insert({ usuario_nombre: quien, accion: "entregas_monday_servientrega", entidad: "ven_ordenes", entidad_id: null, detalle: resumen });
-  return { entregadas, devueltas, resumen };
+  return { entregadas, devueltas, resumen, pendientes };
 }
 
 /**

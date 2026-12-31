@@ -2,20 +2,24 @@
 
 import { sinAccesoATiendas } from "@/lib/tienda/acceso";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { requireAlgunModulo } from "@/lib/auth";
 import { puedeVerPais } from "@/lib/paises-permitidos";
 import { createServiceClient } from "@/lib/supabase/server";
 import { tiendaDeClienteSiscore } from "@/lib/tienda/siscore";
 import { traerTodasConError } from "@/lib/supabase/paginar";
 import { puedeVerPaisId, SIN_ACCESO_PAIS } from "@/lib/seguridad/pais-acceso";
-import { BUCKET_SISCORE as BUCKET, CARPETA_SISCORE as CARPETA, guardarLecturaSiscore, tiendasDeTodosLosPaises, type ResumenLecturaSiscore } from "@/lib/tienda/procesar-siscore";
+import { BUCKET_SISCORE as BUCKET, CARPETA_SISCORE as CARPETA, guardarLecturaSiscore, procesarLecturasHuerfanas, tiendasDeTodosLosPaises, type ResumenLecturaSiscore } from "@/lib/tienda/procesar-siscore";
+import { diasQueCaben, extensionSinVentanas, VIVA_MS } from "@/lib/tienda/lecturas-siscore";
+import { actualizarEntregas, completarDatosEntrega } from "@/lib/tienda/actualizar-entregas";
+import { cargarGuiasSolas, type ResultadoGuiasSolas } from "@/lib/tienda/guias-solas";
+import { avisarNovedadesServientrega } from "@/lib/tienda/novedades-servientrega-datos";
 
 const RUTA = "/tienda-pedidos/logistica";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FALTA = "Falta correr en Supabase la migración 0280 (guías de SISCORE).";
 
-/** Una lectura en curso que no avanzó en este tiempo se da por abandonada (se cerró la pestaña o se cortó) y ya no frena otra. */
-const VIVA_MS = 2 * 60_000;
+// `VIVA_MS` (lecturas-siscore.ts): una lectura en curso que no avanzó en ese tiempo se da por abandonada (se cerró la pestaña o se cortó) y ya no frena otra.
 const FALTA_AVANCE = "Falta correr en Supabase la migración 0294 (avance de SISCORE por tienda).";
 
 export interface LecturaEnCurso {
@@ -101,7 +105,8 @@ export async function lecturasSiscoreEnCurso(): Promise<LecturaEnCurso[]> {
 export async function empezarLecturaSiscore(
   clienteSesion: string | null,
   tiendaElegida: string | null,
-): Promise<{ id: string; tienda: string | null; subida: { siscore: string }; saltar: Record<string, string>; dias: number } | { error: string }> {
+  versionExtension: string | null = null,
+): Promise<{ id: string; tienda: string | null; subida: { siscore: string }; saltar: Record<string, string>; dias: number; limitado: boolean } | { error: string }> {
   let u;
   try {
     u = await requireAlgunModulo(MODULOS_SISCORE, true);
@@ -119,6 +124,8 @@ export async function empezarLecturaSiscore(
   if (!tienda) return { error: "Elige una tienda antes de actualizar Servientrega." };
   const sinAcceso = await sinAccesoATiendas(supabase, [tienda.id]);
   if (sinAcceso) return { error: sinAcceso };
+  // Lo que una lectura anterior dejó sin guardar (la pestaña se tapó o se cerró) se guarda por detrás: no hay que volver a leer todo para tenerlo.
+  after(() => procesarLecturasHuerfanas(createServiceClient(), Date.now() + 40_000).then(() => undefined).catch(() => undefined));
   const vivas = await lecturasVivas(supabase, u);
   if (!vivas) return { error: FALTA_AVANCE };
   const misma = vivas.find((v) => v.tiendaId === (tienda?.id ?? null));
@@ -135,8 +142,12 @@ export async function empezarLecturaSiscore(
     await supabase.from("tienda_guias_lecturas").update({ estado: "error", fin: new Date().toISOString(), error: "No se pudo preparar la subida." }).eq("id", id);
     return { error: "No se pudo preparar la subida." };
   }
-  const [saltar, dias] = tienda ? await Promise.all([guiasCerradas(supabase, tienda.id), diasALeer(supabase, tienda.id)]) : [{}, DIAS_BASE];
-  return { id, tienda: tienda?.nombre ?? null, subida: { siscore: s.signedUrl }, saltar, dias };
+  const [saltar, diasDeseados] = tienda ? await Promise.all([guiasCerradas(supabase, tienda.id), diasALeer(supabase, tienda.id)]) : [{}, DIAS_BASE];
+  // SISCORE corta el informe en 3000 guías, las más antiguas primero (31 dic 2026): una extensión anterior a la que lo pide por ventanas solo lee los días que caben en
+  // un informe según lo que saca la tienda; si no, se perdían las guías más nuevas (justo las que están en ruta).
+  let dias = diasDeseados;
+  if (tienda && extensionSinVentanas(versionExtension)) dias = Math.min(diasDeseados, diasQueCaben(await guiasPorDia(supabase, tienda.id)));
+  return { id, tienda: tienda?.nombre ?? null, subida: { siscore: s.signedUrl }, saltar, dias, limitado: dias < diasDeseados };
 }
 
 /** Los días que lee siempre el informe de SISCORE, y lo más que lee la extensión. */
@@ -160,6 +171,13 @@ async function diasALeer(supabase: ReturnType<typeof createServiceClient>, tiend
   if (!mas) return DIAS_BASE;
   const edad = Math.ceil((Date.now() - Date.parse(mas)) / 86_400_000) + 5;
   return Math.max(DIAS_BASE, Math.min(DIAS_TOPE, edad));
+}
+
+/** Cuántas guías saca la tienda por día (las emitidas en los últimos 30 días ÷ 30): con eso se sabe cuántos días caben en un informe de SISCORE. */
+async function guiasPorDia(supabase: ReturnType<typeof createServiceClient>, tiendaId: string): Promise<number> {
+  const desde = new Date(Date.now() - 30 * 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Panama" });
+  const { count } = await supabase.from("tienda_guias").select("guia", { count: "exact", head: true }).eq("tienda_id", tiendaId).gte("fecha_emision", desde);
+  return (count ?? 0) / 30;
 }
 
 /** Las guías cerradas de una tienda con su rastreo ya guardado (de los últimos 90 días: la lectura trae 75), con su estado. Si falla, ninguna: se rastrea todo. */
@@ -217,19 +235,78 @@ export async function procesarLecturaSiscore(
   // solo para esa tienda (`tiendaEsperada`). Antes se guardaba cualquier id con la tienda que dijera el archivo (auditoría de seguridad, 7 dic 2026).
   // Una lectura sin tienda (desde «Datos» o con «todas» en Logística) sigue tomando la tienda del cliente del archivo, solo entre las tiendas de los
   // países de la persona (`tiendasDeTodosLosPaises` en `guardarLecturaSiscore`).
-  const { data: l } = await supabase.from("tienda_guias_lecturas").select("id, tienda_id, estado, iniciado_por, tiendas(pais_id)").eq("id", id).maybeSingle();
-  if (!l || l.iniciado_por !== u.id || l.estado !== "corriendo") return { error: "Esta lectura ya no está en curso." };
+  const { data: l } = await supabase.from("tienda_guias_lecturas").select("id, tienda_id, estado, iniciado_por, resumen, cliente, tiendas(pais_id)").eq("id", id).maybeSingle();
+  if (!l || l.iniciado_por !== u.id) return { error: "Esta lectura ya no está en curso." };
   let tiendaEsperada: string | null = null;
   if (l.tienda_id) {
     const deLaTienda = (Array.isArray(l.tiendas) ? l.tiendas[0] : l.tiendas) as { pais_id?: string } | null;
     if (!deLaTienda || !(await puedeVerPaisId(supabase, u.paisesPermitidos, deLaTienda.pais_id ?? null))) return { error: SIN_ACCESO_PAIS };
     tiendaEsperada = l.tienda_id as string;
   }
-  const r = await guardarLecturaSiscore(supabase, id, { id: u.id, nombre: (u.nombre || u.email || "Alguien").trim() }, u.paisesPermitidos, { tiendaEsperada });
+  // Ya la guardó otra pantalla o la recuperación automática (31 dic 2026): se muestra lo que dejó, sin volver a guardarla.
+  const hecho = l.resumen as { guias?: number; conPedido?: number; rastreadas?: number; rechazadas?: number; cliente?: string } | null;
+  if (l.estado === "listo" && hecho && l.tienda_id) return { tiendaId: l.tienda_id as string, guias: Number(hecho.guias ?? 0), conPedido: Number(hecho.conPedido ?? 0), rastreadas: Number(hecho.rastreadas ?? 0), rechazadas: Number(hecho.rechazadas ?? 0), cliente: String(hecho.cliente ?? l.cliente ?? ""), shopify: null };
+  // Una lectura que se dio por abandonada mientras la pestaña estaba tapada (31 dic 2026) todavía se puede guardar si su archivo llegó: se reclama primero.
+  if (l.estado === "error") {
+    const { data: mia } = await supabase.from("tienda_guias_lecturas").update({ estado: "corriendo", avance_en: new Date().toISOString(), error: null }).eq("id", id).eq("estado", "error").select("id");
+    if (!mia?.length) return { error: "Esta lectura ya no está en curso." };
+  } else if (l.estado !== "corriendo") return { error: "Esta lectura ya no está en curso." };
+  // Solo guarda las guías y las une a su pedido: poner los pedidos al día y cargar las guías en Shopify son pasos aparte, con su avance en pantalla.
+  const r = await guardarLecturaSiscore(supabase, id, { id: u.id, nombre: (u.nombre || u.email || "Alguien").trim() }, u.paisesPermitidos, { tiendaEsperada, soloGuardar: true });
   if ("error" in r) return r;
   revalidatePath(RUTA);
   revalidatePath("/tienda-pedidos");
   return r;
+}
+
+/**
+ * Los pedidos que Servientrega o Monday ya cerraron pasan a entregados o devueltos (31 dic 2026, pedido de Jhokser). Se llama de a tandas con el avance en pantalla
+ * hasta que `pendientes` llegue a 0: una sola pasada de 30 s dejaba cientos para «la próxima lectura» y los pedidos seguían «en camino» aunque ya estaban entregados.
+ * `primera`: la primera tanda también completa las fechas de despacho y avisa las novedades nuevas.
+ */
+export async function ponerAlDiaLogistica(primera: boolean): Promise<{ entregadas: number; devueltas: number; pendientes: number } | { error: string }> {
+  let u;
+  try {
+    u = await requireAlgunModulo(MODULOS_SISCORE, true);
+  } catch {
+    return { error: "Tu rol no tiene permiso para actualizar Servientrega." };
+  }
+  const supabase = createServiceClient();
+  try {
+    const r = await actualizarEntregas(supabase, `${(u.nombre || u.email || "Alguien").trim()} (lectura de SISCORE)`, Date.now() + 45_000);
+    if (primera) {
+      await completarDatosEntrega(supabase, Date.now() + 8_000).catch(() => 0);
+      await avisarNovedadesServientrega(supabase).catch(() => null);
+    }
+    if (!r.pendientes) {
+      revalidatePath(RUTA);
+      revalidatePath("/tienda-pedidos");
+    }
+    return { entregadas: r.entregadas, devueltas: r.devueltas, pendientes: r.pendientes };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "No se pudieron poner los pedidos al día." };
+  }
+}
+
+/** Las guías nuevas de la tienda entran en Shopify (con aviso al cliente), de a tandas: `quedan` dice cuántas faltan (31 dic 2026). */
+export async function cargarGuiasNuevasSiscore(tiendaId: string): Promise<ResultadoGuiasSolas | { error: string }> {
+  let u;
+  try {
+    u = await requireAlgunModulo(MODULOS_SISCORE, true);
+  } catch {
+    return { error: "Tu rol no tiene permiso para actualizar Servientrega." };
+  }
+  if (!UUID.test(String(tiendaId))) return { error: "Tienda no válida." };
+  const supabase = createServiceClient();
+  const sinAcceso = await sinAccesoATiendas(supabase, [tiendaId]);
+  if (sinAcceso) return { error: sinAcceso };
+  const { data: t } = await supabase.from("tiendas").select("pais_id").eq("id", tiendaId).maybeSingle();
+  if (!t || !(await puedeVerPaisId(supabase, u.paisesPermitidos, (t.pais_id as string | null) ?? null))) return { error: SIN_ACCESO_PAIS };
+  try {
+    return await cargarGuiasSolas(supabase, tiendaId, { id: u.id, nombre: (u.nombre || u.email || "Alguien").trim() }, Date.now() + 50_000);
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "No se pudieron cargar las guías en Shopify." };
+  }
 }
 
 /** La lectura falló en la pestaña de SISCORE (sesión vencida, SISCORE no respondió…): queda anotada con el motivo. */

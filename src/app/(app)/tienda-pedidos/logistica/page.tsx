@@ -20,6 +20,8 @@ import type { SinPedidoMonday } from "./logistica-tienda";
 import { guiasSinPedido } from "@/lib/tienda/guias-sueltas-datos";
 import { diaPanama } from "@/lib/tienda/resumen";
 import { LeerSiscore } from "./leer-siscore";
+import { EstadoLecturasSiscore } from "./estado-lecturas";
+import { procesarLecturasHuerfanas } from "@/lib/tienda/procesar-siscore";
 import { LogisticaTienda } from "./logistica-tienda";
 import { LogisticaDrop } from "./logistica-drop";
 import { PAIS_DE_DROP } from "@/lib/plataformas";
@@ -122,7 +124,7 @@ export default async function LogisticaTiendaPage({ searchParams }: { searchPara
         () => ({ pedidos: [] as PedidoFila[], error: "No se pudieron cargar los entregados, rechazados y «A verificar» cerrados: recarga la página." }),
       )
     : null;
-  const [activos, sinPedido, { data: lecturas }] = await Promise.all([
+  const [activos, sinPedido, { data: lecturas }, { data: lecturasPorTienda }] = await Promise.all([
     abiertos.then(armar),
     Promise.all([
       mondaySinPedido(supabase, [...new Set(miradas.map((t) => fuente.unidadDe.get(t.id)).filter((u): u is string => !!u))]),
@@ -144,10 +146,14 @@ export default async function LogisticaTiendaPage({ searchParams }: { searchPara
     (tienda ? supabase.from("tienda_guias_lecturas").select("fin").eq("estado", "listo").eq("tienda_id", tienda.id) : supabase.from("tienda_guias_lecturas").select("fin").eq("estado", "listo"))
       .order("fin", { ascending: false })
       .limit(1),
+    // La última lectura terminada de cada tienda (31 dic 2026): se ve cuál quedó vieja sin tener que abrir cada tienda.
+    supabase.from("tienda_guias_lecturas").select("tienda_id, fin").eq("estado", "listo").not("tienda_id", "is", null).order("fin", { ascending: false }).limit(80),
   ]);
   const ultimaSiscore = (lecturas?.[0]?.fin as string | undefined) ?? null;
   // Leer SISCORE es del equipo de Ecomfive: quien tiene tiendas limitadas (17 nov 2026) no ve el botón.
   const puedeLeer = !usuario.modulosSoloLectura.includes("tienda-logistica") && !limitado;
+  // Lo que una lectura de SISCORE dejó sin guardar (la pestaña se tapó o se cerró) se guarda por detrás al abrir Logística (31 dic 2026).
+  if (puedeLeer) after(() => procesarLecturasHuerfanas(createServiceClient(), Date.now() + 50_000).then(() => undefined).catch(() => undefined));
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-5">
       <EncabezadoPagina titulo="Logística" oculto>
@@ -163,6 +169,7 @@ export default async function LogisticaTiendaPage({ searchParams }: { searchPara
             <BarraTienda ruta="/tienda-pedidos/logistica" tiendas={tiendas} tiendaId={tienda?.id ?? null} sinTodas={limitado} />
             {puedeLeer && pais.codigo !== PAIS_DE_LILIBOT && <LeerSiscore key={tienda?.id ?? "todas"} ultima={ultimaSiscore ? formatearMomento(ultimaSiscore, pais.codigo) : null} tiendaId={tienda?.id ?? null} tiendaNombre={tienda?.nombre ?? null} />}
           </div>
+          {puedeLeer && pais.codigo !== PAIS_DE_LILIBOT && <EstadoLecturasSiscore tiendas={tiendas.map((t) => ({ id: t.id, nombre: t.nombre }))} lecturas={(lecturasPorTienda ?? []) as { tienda_id: string; fin: string }[]} />}
           {pais.codigo === PAIS_DE_LILIBOT && <InstruccionesLilibot />}
           <AvisoConexion tiendas={miradas} finanzas={fuente} />
           <LogisticaTienda
