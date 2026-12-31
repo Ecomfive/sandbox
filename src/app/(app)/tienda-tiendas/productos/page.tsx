@@ -15,6 +15,7 @@ import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { cargarVariantes } from "@/lib/tienda/datos";
 import { tiendasDeLaPersona } from "@/lib/tienda/acceso";
 import { nombreVariante, sugerirParaVariante } from "@/lib/tienda/vincular-variante";
+import { buscarPorPalabras } from "@/lib/tienda/sku-por-palabras";
 import { obtenerOpcionesSkuMaestro } from "@/lib/wms/skus-maestros";
 import { SkuShopify } from "./sku-shopify";
 import { TraerProductos } from "./traer-productos";
@@ -80,10 +81,18 @@ export default async function ProductosTiendaPage({ searchParams }: { searchPara
       skus.map((s) => ({ id: s.id, codigo: s.codigo, nombre: s.nombre, tipo: s.tipo, huella: s.foto_huella })),
       comps.map((c) => ({ comboId: c.combo_id, componenteId: c.componente_id, cantidad: Number(c.cantidad) })),
     );
+    const paraPalabras = skus.map((s) => ({ id: s.id, nombre: s.nombre, combo: s.tipo === "combo" }));
     sugeridos = new Map(
       sinUnir.flatMap((v) => {
         const s = sugerirParaVariante({ productoTitulo: v.productoTitulo, varianteTitulo: v.varianteTitulo, sku: v.sku, huella: v.huella }, ctx);
-        return s.skuId && s.tipo !== "falta_compuesto" ? [[v.id, { skuId: s.skuId, tipo: s.tipo, metodo: s.metodo }] as const] : [];
+        if (s.skuId && s.tipo !== "falta_compuesto") return [[v.id, { skuId: s.skuId, tipo: s.tipo, metodo: s.metodo }] as const];
+        if (s.tipo === "falta_compuesto") return [];
+        // Sin sugerencia por nombre ni foto (31 dic 2026): las palabras raras y la medida. Un pack o combo no se sugiere por parecido.
+        const titulo = nombreVariante(v).replace(" · ", " ");
+        if (/\b(2\s*x\s*1|3\s*x\s*1|pack|combo|kit)\b|\bx\s*[2-9]\b/i.test(titulo)) return [];
+        const p = buscarPorPalabras(titulo, paraPalabras);
+        const id = p.probable ?? p.candidatos[0]?.id;
+        return id ? [[v.id, { skuId: id, tipo: "sugerido", metodo: "parecido" }] as const] : [];
       }),
     );
   }
