@@ -62,3 +62,20 @@ export function pareceHoja(b: Uint8Array): boolean {
   if (empieza(0xff, 0xfe) || empieza(0xfe, 0xff)) return true;
   return !b.slice(0, 4096).includes(0) && String.fromCharCode(...b.slice(0, 5)) !== "%PDF-";
 }
+
+/** Lee los mensajes uno por uno. El que falla no frena a los demás ni se da por leído: se intenta otra vez en la próxima lectura, y el motivo queda a la vista. */
+export async function leerCadaMensaje(ids: readonly string[], limite: number, guardar: (id: string) => Promise<number>, ahora: () => number = Date.now): Promise<{ nuevos: number; fallo: string | null }> {
+  let nuevos = 0;
+  let fallidos = 0;
+  let motivo = "";
+  for (const id of ids) {
+    if (ahora() > limite) break;
+    try {
+      nuevos += await guardar(id);
+    } catch (e) {
+      fallidos++;
+      motivo ||= e instanceof Error ? e.message : "no se pudo leer";
+    }
+  }
+  return { nuevos, fallo: fallidos ? `${fallidos === 1 ? "Un mensaje no se pudo leer" : `${fallidos} mensajes no se pudieron leer`} y se intenta otra vez en la próxima lectura: ${motivo}`.slice(0, 200) : null };
+}
