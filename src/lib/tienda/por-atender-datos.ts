@@ -232,7 +232,7 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
   const salida: PorAtender = { sinResponder: [], botApagado: [], leidos: [], todos: [], paginas: {}, totalSinResponder: 0, avisos: [], leidoEn: new Date(ahora).toISOString(), faltan: false };
   if (!tiendas.length) return salida;
   const ids = tiendas.map((t) => t.id);
-  const [conexiones, guardados, atendidos, marcados] = await Promise.all([
+  const [conexiones, guardados, atendidos, marcados, origenes] = await Promise.all([
     conexionesIcomfly(supabase, ids),
     supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, pausado_por, pausado_en").in("tienda_id", ids).eq("bot_pausado", true).order("pausado_en", { ascending: false }).limit(300),
     // Los que alguien marcó como leídos (sin la migración 0385, ninguno).
@@ -240,12 +240,16 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
     supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, atendido_en, atendido_por, atendido_mensaje, no_leido_nombre, telefono").in("tienda_id", ids).not("atendido_en", "is", null).order("atendido_en", { ascending: false }).limit(1000),
     // Los marcados como no leídos (sin la migración 0386, ninguno).
     supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, no_leido_por, no_leido_nombre, telefono").in("tienda_id", ids).not("no_leido_en", "is", null).limit(500),
+    // Desde dónde se marcó cada uno (migración 1269; sin ella, ninguno): aparte para que una columna que falta no tire lo demás.
+    supabase.from("tienda_chat_conversaciones").select("tienda_id, conversacion_id, atendido_desde, no_leido_desde").in("tienda_id", ids).or("atendido_desde.not.is.null,no_leido_desde.not.is.null").limit(1500),
   ]);
+  const desdeDe = new Map(((origenes.data ?? []) as { tienda_id: string; conversacion_id: number; atendido_desde: string | null; no_leido_desde: string | null }[]).map((o) => [`${o.tienda_id}:${Number(o.conversacion_id)}`, o]));
   const marcas: MarcaNoLeido[] = ((marcados.data ?? []) as { tienda_id: string; conversacion_id: number; no_leido_por: string | null; no_leido_nombre: string | null; telefono: string | null }[]).map((m) => ({
     tiendaId: m.tienda_id,
     tienda: tiendas.find((t) => t.id === m.tienda_id)?.nombre ?? "",
     conversacion: Number(m.conversacion_id),
     por: m.no_leido_por ?? "Alguien",
+    desde: desdeDe.get(`${m.tienda_id}:${Number(m.conversacion_id)}`)?.no_leido_desde ?? null,
     nombre: m.no_leido_nombre,
     telefono: m.telefono,
   }));
@@ -401,6 +405,7 @@ export async function cargarPorAtender(supabase: SupabaseClient, tiendas: { id: 
       }),
       cuenta: 0,
       leidoPor: quien.get(llave) ?? "Alguien",
+      leidoDesde: desdeDe.get(llave)?.atendido_desde ?? null,
     });
   }
   // Cuántos mensajes tiene cada uno sin responder, de quién es y qué pedido nombra.

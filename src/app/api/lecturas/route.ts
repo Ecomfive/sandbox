@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { chatsDelPedido, leerChatTienda, pendientesWhatsapp, plantillasChat } from "@/app/(app)/tienda-pedidos/chat-actions";
+import { chatsDelPedido, leerChatTienda, pendientesWhatsapp, plantillasChat, salidasPendientes } from "@/app/(app)/tienda-pedidos/chat-actions";
 import { llamadasDelPedido, registroLlamadas } from "@/app/(app)/tienda-pedidos/llamadas-actions";
 import { pedidosDeChat } from "@/app/(app)/tienda-pedidos/confirmacion/por-atender/actions";
 import { chatsSinLeerIcomfly } from "@/app/(app)/tienda-pedidos/respaldo-chats-actions";
@@ -35,6 +35,8 @@ const LECTURAS = {
   // Se carga solo cuando se pide (17 dic 2026): importarla arriba metía la Confirmación con IA entera (ChatGPT, Claude, iComfly) en el arranque de esta ruta, que es la más llamada del sistema.
   mensajeDato: async (analisisId: string) => (await import("@/app/(app)/tienda-pedidos/confirmacion/ia-actions")).vistaPreviaMensajeDato(analisisId),
   pendientesWhatsapp,
+  // Mensajes del chat sin enviar que el servidor sigue reintentando (31 dic 2026): se ven marcados para todos.
+  salidasPendientes,
   // Velocidad (21 dic 2026): estas tres iban como acciones del servidor y hacían fila delante de «Enviar» y de las plantillas.
   plantillas: plantillasChat,
   filasSinResponder,

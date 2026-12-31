@@ -8,6 +8,7 @@ import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { Ventana } from "@/components/ui/ventana";
 import { textoEspera, urgenciaDeEspera, type ChatPorAtender } from "@/lib/tienda/por-atender";
+import { textoDeOrigen } from "@/lib/tienda/origen-marca";
 import { marcarChatTienda } from "./chat-actions";
 import { leerDelServidor } from "@/lib/lecturas/leer";
 import { FichaPedido } from "./ficha-pedido";
@@ -61,7 +62,7 @@ function Fila({
         <p className="m-0 flex flex-wrap items-center gap-2 text-sm">
           <span className="font-medium">{c.nombre || "Sin nombre"}</span>
           {leido ? (
-            <Badge tone="neutral">{c.leidoPor ? `Leído · ${c.leidoPor}` : "Marcado como leído"}</Badge>
+            <Badge tone="neutral">{c.leidoPor ? `Leído · ${c.leidoPor}${c.leidoDesde ? ` · ${textoDeOrigen(c.leidoDesde)}` : ""}` : "Marcado como leído"}</Badge>
           ) : c.cuenta > 0 && (
             <span className="min-w-5 rounded-full bg-destructive px-1.5 text-center text-xs leading-5 font-bold text-white tabular-nums">
               {c.cuenta > 99 ? "99+" : c.cuenta}
@@ -73,7 +74,7 @@ function Fila({
           {c.pideHumano && <Badge tone="destructive">Pide una persona</Badge>}
           {c.iaApagada && <Badge tone="warning">IA apagada</Badge>}
           {c.botApagado && <Badge tone="warning">Bot desactivado</Badge>}
-          {c.noLeidoPor && !leido && <Badge tone="warning">No leído · {c.noLeidoPor}</Badge>}
+          {c.noLeidoPor && !leido && <Badge tone="warning">No leído · {c.noLeidoPor}{c.noLeidoDesde ? ` · ${textoDeOrigen(c.noLeidoDesde)}` : ""}</Badge>}
           {c.noLlego && <Badge tone="destructive">La respuesta no llegó</Badge>}
         </p>
         {c.ultimo && <p className="m-0 mt-0.5 line-clamp-2 break-words text-sm text-muted-foreground">{c.ultimo}</p>}
@@ -153,7 +154,7 @@ export function ChatsEnEspera({
   async function marcar(c: ChatPorAtender, leido: boolean) {
     const llave = llaveDe(c);
     setMarcando(llave);
-    const r = await marcarChatTienda({ tienda: c.tiendaId, conversacion: c.conversacion }, leido, c.nombre).catch(() => ({ error: "No se pudo comunicar con el servidor." }));
+    const r = await marcarChatTienda({ tienda: c.tiendaId, conversacion: c.conversacion }, leido, c.nombre, null, "lista").catch(() => ({ error: "No se pudo comunicar con el servidor." }));
     setMarcando(null);
     if (r.error) return mostrarToast(r.error, "destructive");
     setMarcados((x) => new Map(x).set(llave, leido));

@@ -6,6 +6,8 @@ import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { Ventana } from "@/components/ui/ventana";
 import { leerDelServidor } from "@/lib/lecturas/leer";
+import { useSalidasPendientes } from "@/components/tienda/salidas-pendientes";
+import { textoDeSalidaPendiente, type SalidaPendienteVista } from "@/lib/tienda/salida-servidor";
 import { WhatsAppLogo } from "@/lib/nav-icons";
 import type { PedidoFila } from "@/lib/tienda/datos";
 import type { ChatPorAtender } from "@/lib/tienda/por-atender";
@@ -153,10 +155,12 @@ const EVENTO = "marcar-whatsapp-pedido";
 type Elegido = { destino: DestinoChat; numero: string; cliente: string | null };
 
 /** El logo de WhatsApp con cuántos mensajes están sin responder encima (el mismo en Pedidos, Devoluciones y Servientrega). */
-export function LogoConCuenta({ n }: { n: number }) {
+export function LogoConCuenta({ n, salida = null }: { n: number; salida?: "pendiente" | "fallido" | null }) {
   return (
     <span aria-hidden="true" className="relative block">
       <WhatsAppLogo className="h-3.5 w-3.5" />
+      {/* Un mensaje al cliente que no salió (31 dic 2026): ámbar si el sistema lo sigue reintentando, rojo si hay que verlo. */}
+      {salida && <span className={`absolute -right-1.5 -bottom-1.5 h-2.5 w-2.5 rounded-full border border-card ${salida === "fallido" ? "bg-destructive" : "bg-warning"}`} />}
       {n > 0 && (
         <span className="absolute -top-2 -right-2 min-w-[15px] rounded-full bg-destructive px-1 text-center text-[9px] leading-[15px] font-bold text-white tabular-nums">
           {n > 99 ? "99+" : n}
@@ -171,8 +175,10 @@ export function LogoConCuenta({ n }: { n: number }) {
  * abrir el pedido.
  */
 export function LogoWhatsapp({ pedido, n }: { pedido: PedidoFila; n: number }) {
-  const texto = n ? `${n} ${n === 1 ? "mensaje sin responder" : "mensajes sin responder"} por WhatsApp` : "Tiene WhatsApp";
-  const logo = <LogoConCuenta n={n} />;
+  const sinEnviar = useSalidasDeFila(pedido);
+  const base = n ? `${n} ${n === 1 ? "mensaje sin responder" : "mensajes sin responder"} por WhatsApp` : "Tiene WhatsApp";
+  const texto = sinEnviar.length ? `${base} · ${textoDeSalidaPendiente(sinEnviar[0], sinEnviar.length)}` : base;
+  const logo = <LogoConCuenta n={n} salida={sinEnviar.length ? (sinEnviar.some((s) => s.estado === "fallido") ? "fallido" : "pendiente") : null} />;
   // En «sin responder» la fila trae su conversación (también las que no tienen pedido); si no, se busca por el pedido.
   const destino: DestinoChat | null = pedido.chat ? { tienda: pedido.tiendaId, conversacion: pedido.chat.conversacion } : pedido.productosLista ? { pedido: pedido.id } : null;
   if (!destino)
@@ -195,6 +201,25 @@ export function LogoWhatsapp({ pedido, n }: { pedido: PedidoFila; n: number }) {
   );
 }
 
+/** Los mensajes sin enviar que corresponden a la fila de un pedido (o de una conversación). */
+export function useSalidasDeFila(pedido: PedidoFila): SalidaPendienteVista[] {
+  const todas = useSalidasPendientes();
+  if (!todas.length) return todas;
+  return todas.filter((s) => s.pedidoId === pedido.id || (!!pedido.chat && s.tiendaId === pedido.tiendaId && s.conversacion === pedido.chat.conversacion));
+}
+
+/** Para la fila que no lleva el logo de WhatsApp: si aun así tiene un mensaje sin enviar, se marca. */
+export function MarcaSalidaPendiente({ pedido }: { pedido: PedidoFila }) {
+  const sinEnviar = useSalidasDeFila(pedido);
+  if (!sinEnviar.length) return null;
+  const texto = textoDeSalidaPendiente(sinEnviar[0], sinEnviar.length);
+  return (
+    <span role="img" aria-label={texto} title={texto} className="shrink-0">
+      <LogoConCuenta n={0} salida={sinEnviar.some((s) => s.estado === "fallido") ? "fallido" : "pendiente"} />
+    </span>
+  );
+}
+
 /** Las dos opciones del chat del pedido elegido en la tabla. Una por lista, fuera de la tabla. */
 export function MarcarWhatsappLista({ alMarcar }: { alMarcar: () => void }) {
   const { mostrarToast } = useToast();
@@ -209,7 +234,7 @@ export function MarcarWhatsappLista({ alMarcar }: { alMarcar: () => void }) {
   async function marcar(leido: boolean) {
     if (!elegido) return;
     setGuardando(true);
-    const r = await marcarChatTienda(elegido.destino, leido, elegido.cliente).catch(() => ({ error: "No se pudo comunicar con el servidor." }));
+    const r = await marcarChatTienda(elegido.destino, leido, elegido.cliente, null, "lista").catch(() => ({ error: "No se pudo comunicar con el servidor." }));
     setGuardando(false);
     if (r.error) return mostrarToast(r.error, "destructive");
     mostrarToast(leido ? "Marcado como leído." : "Marcado como no leído.");

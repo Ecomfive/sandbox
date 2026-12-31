@@ -13,19 +13,24 @@ import { supabase } from "@/lib/supabase/client";
 import { aprenderReglasDeLimite, esperaPrevista, REGLAS_DE_LIMITE, yaSalioElMensaje, type MensajeChat, type ReglasDeLimite } from "@/lib/tienda/chat-tienda";
 import { tipoParaGuardar } from "@/lib/tienda/adjunto-chat";
 import { avisarFalloSalida } from "@/lib/tienda/eventos-salida";
+import { leerSalidasPendientes } from "./salidas-pendientes";
 import { decidirTrasError, motivoCortoDeFallo, razonDeEspera, type MotivoDeEspera } from "@/lib/tienda/salida-chat";
 
 /**
  * La cola de salida del chat (23 dic 2026, pedido de Jhokser: «los mensajes deberían salir de forma inmediata… que salgan en el chat y queden pendientes por enviar, y apenas se pueda se envíen»).
  * Lo que la asesora manda (texto, archivo o plantilla) aparece al instante como una burbuja «enviando» y se manda por detrás, uno tras otro por chat, en orden. Una falla pasajera
  * (iComfly lento, el límite de seguridad, la red) se reintenta sola; lo demás queda como «no se envió» con su motivo, y se puede reintentar, quitar o, si es texto, recuperar.
- * Vive en memoria de la página: sigue aunque se cambie de chat, pero se pierde si se recarga o se cierra la pestaña (por eso se avisa antes de cerrar con algo sin enviar).
+ * Vive en la página: sigue aunque se cambie de chat. Un texto o plantilla sin enviar también se guarda en el navegador y se retoma al volver a abrir (los archivos no).
+ * Además (31 dic 2026, pedido de Jhokser) un texto que falla queda guardado en el servidor, que lo sigue reintentando solo hasta por 24 horas aunque se cierre la página, y mientras
+ * no salga se ve marcado para todos (ver `salidas-pendientes.tsx`). Al cerrar la página con un texto sin enviar, el navegador se lo pasa al servidor para que lo termine.
  */
 
 export type EstadoSalida = "enviando" | "esperando" | "fallido" | "enviado";
 
 export interface Salida {
   id: number;
+  /** Para reconocer el envío en el servidor (un texto que falla queda guardado ahí con esta clave). */
+  uid: string;
   clave: string;
   destino: DestinoChat;
   tipo: "texto" | "archivo" | "plantilla";
@@ -39,6 +44,8 @@ export interface Salida {
   estado: EstadoSalida;
   /** Reintentos pasajeros que lleva. */
   intentos: number;
+  /** Ya falló alguna vez: el servidor lo tiene guardado para reintentarlo (se vuelve a leer la lista cuando sale o se quita). */
+  huboFallo?: boolean;
   esperasDeLimite: number;
   error?: string;
   detalle?: string;
@@ -55,6 +62,16 @@ export interface Salida {
 }
 
 const VACIA: Salida[] = [];
+const nuevoUid = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `u${Date.now()}-${Math.random().toString(36).slice(2, 12)}`);
+
+/** Le avisa al servidor algo de un texto sin enviar. Va por la ruta, que sale aunque se esté cerrando la página (`keepalive`). Nunca falla. */
+function avisarAlServidor(cuerpo: { op: "guardar"; destino: DestinoChat; texto: string; clave: string; plantilla?: Salida["plantilla"] } | { op: "descartar"; clave: string }): void {
+  try {
+    void fetch("/api/salida-chat", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) }).catch(() => undefined);
+  } catch {
+    // Sin red o sin fetch: se queda lo guardado en el navegador.
+  }
+}
 const cola = new Map<string, Salida[]>();
 const oyentes = new Set<() => void>();
 const alSalir = new Map<string, Set<() => void>>();
@@ -96,7 +113,7 @@ function guardar() {
     if (pendientes.length)
       window.localStorage.setItem(
         LLAVE_GUARDADAS,
-        JSON.stringify(pendientes.map((s) => ({ clave: s.clave, destino: s.destino, tipo: s.tipo, texto: s.texto, plantilla: s.plantilla, cliente: s.cliente ?? null, creado: s.creado, estado: s.estado }))),
+        JSON.stringify(pendientes.map((s) => ({ uid: s.uid, clave: s.clave, destino: s.destino, tipo: s.tipo, texto: s.texto, plantilla: s.plantilla, cliente: s.cliente ?? null, creado: s.creado, estado: s.estado }))),
       );
     else window.localStorage.removeItem(LLAVE_GUARDADAS);
   } catch {
@@ -116,7 +133,7 @@ function poner(clave: string, lista: Salida[]) {
  * «no se envió» para que una persona confirme, porque no se puede comprobar si salió. Quien retoma se queda con ello (se borra lo guardado) para que otra pestaña no lo mande dos veces.
  */
 export function retomarSalidasGuardadas(): void {
-  let guardadas: { clave: string; destino: DestinoChat; tipo: "texto" | "plantilla"; texto: string; plantilla?: Salida["plantilla"]; cliente: string | null; creado: number }[] = [];
+  let guardadas: { uid?: string; clave: string; destino: DestinoChat; tipo: "texto" | "plantilla"; texto: string; plantilla?: Salida["plantilla"]; cliente: string | null; creado: number }[] = [];
   try {
     guardadas = JSON.parse(window.localStorage.getItem(LLAVE_GUARDADAS) ?? "[]");
     window.localStorage.removeItem(LLAVE_GUARDADAS);
@@ -127,7 +144,7 @@ export function retomarSalidasGuardadas(): void {
   const claves = new Set<string>();
   for (const g of guardadas) {
     if (!g || typeof g.clave !== "string" || (g.tipo !== "texto" && g.tipo !== "plantilla") || typeof g.texto !== "string") continue;
-    const base = { id: siguiente--, clave: g.clave, destino: g.destino, texto: g.texto, cliente: g.cliente, creado: Number(g.creado) || Date.now(), esperasDeLimite: 0 };
+    const base = { id: siguiente--, uid: typeof g.uid === "string" && /^[A-Za-z0-9_-]{8,80}$/.test(g.uid) ? g.uid : nuevoUid(), clave: g.clave, destino: g.destino, texto: g.texto, cliente: g.cliente, creado: Number(g.creado) || Date.now(), esperasDeLimite: 0 };
     const s: Salida =
       g.tipo === "texto"
         ? { ...base, tipo: "texto", estado: "enviando", intentos: 1 }
@@ -173,6 +190,10 @@ function vigilarCierre() {
     const sinEnviar = [...cola.values()].some((l) => l.some((s) => s.estado !== "enviado"));
     if (sinEnviar) e.preventDefault();
   });
+  // Al cerrar o recargar la página con un texto sin enviar, se lo pasa al servidor para que lo termine de mandar (antes de reintentar mira que no haya salido ya).
+  window.addEventListener("pagehide", () => {
+    for (const l of cola.values()) for (const s of l) if ((s.tipo === "texto" || (s.tipo === "plantilla" && s.plantilla)) && s.estado !== "enviado") avisarAlServidor({ op: "guardar", destino: s.destino, texto: s.texto, clave: s.uid, plantilla: s.tipo === "plantilla" ? s.plantilla : undefined });
+  });
 }
 
 export type Entrada =
@@ -183,7 +204,7 @@ export type Entrada =
 /** Pone un mensaje en la cola del chat (aparece al instante) y empieza a mandarlo. */
 export function encolarSalida(clave: string, destino: DestinoChat, e: Entrada, cliente: string | null = null): void {
   vigilarCierre();
-  const base = { id: siguiente--, clave, destino, cliente, estado: "enviando" as const, intentos: 0, esperasDeLimite: 0, creado: Date.now() };
+  const base = { id: siguiente--, uid: nuevoUid(), clave, destino, cliente, estado: "enviando" as const, intentos: 0, esperasDeLimite: 0, creado: Date.now() };
   const s: Salida =
     e.tipo === "texto"
       ? { ...base, tipo: "texto", texto: e.texto }
@@ -199,11 +220,11 @@ async function mandar(s: Salida): Promise<{ error?: string; necesitaPlantilla?: 
   if (s.tipo === "texto") {
     // El tiempo de punta a punta y el que dice el servidor, en la consola del navegador (23 dic 2026): la diferencia es la red.
     const inicio = performance.now();
-    const r = await enviarTextoChat(s.destino, s.texto).catch(caida);
+    const r = await enviarTextoChat(s.destino, s.texto, s.uid).catch(caida);
     console.info("[envio] texto", { totalMs: Math.round(performance.now() - inicio), servidor: "tiempos" in r ? r.tiempos : undefined });
     return r;
   }
-  if (s.tipo === "plantilla" && s.plantilla) return enviarPlantillaChat(s.destino, s.plantilla).catch(caida);
+  if (s.tipo === "plantilla" && s.plantilla) return enviarPlantillaChat(s.destino, s.plantilla, s.uid).catch(caida);
   const archivo = s.archivo;
   if (!archivo) return { error: "El archivo ya no está disponible: vuelve a elegirlo." };
   const nombre = s.nombreArchivo ?? "archivo";
@@ -211,7 +232,7 @@ async function mandar(s: Salida): Promise<{ error?: string; necesitaPlantilla?: 
   if ("error" in permiso) return { error: permiso.error };
   const { error: errorSubida } = await supabase.storage.from("whatsapp-importados").uploadToSignedUrl(permiso.ruta, permiso.token, archivo, { contentType: tipoParaGuardar(archivo) });
   if (errorSubida) return { error: "No se pudo comunicar con el servidor: el archivo no subió." };
-  return enviarAdjuntoChat(s.destino, permiso.ruta, nombre, s.texto).catch(caida);
+  return enviarAdjuntoChat(s.destino, permiso.ruta, nombre, s.texto, s.uid).catch(caida);
 }
 
 async function yaSalio(s: Salida): Promise<boolean> {
@@ -243,6 +264,8 @@ async function procesar(clave: string): Promise<void> {
         cambiar(clave, s.id, { estado: "enviado", enviadoEn: Date.now(), error: undefined, detalle: undefined, esperaHasta: undefined, razon: undefined });
         enviadosAqui.set(clave, [...(enviadosAqui.get(clave) ?? []), Date.now()].slice(-20));
         alSalir.get(clave)?.forEach((f) => f());
+        // Si antes había fallado, el servidor ya lo tenía guardado: se vuelve a leer para que deje de verse como pendiente.
+        if (s.huboFallo) setTimeout(leerSalidasPendientes, 3_000);
         setTimeout(() => sacar(clave, s.id), QUITAR_ENVIADO_MS);
         continue;
       }
@@ -250,14 +273,17 @@ async function procesar(clave: string): Promise<void> {
       reglas = aprenderReglasDeLimite(reglas, r.error);
       const d = decidirTrasError(r.error, !!r.necesitaPlantilla, s.intentos, s.esperasDeLimite);
       if (d.accion === "fallar") {
-        cambiar(clave, s.id, { estado: "fallido", error: r.error, detalle: r.detalle, necesitaPlantilla: r.necesitaPlantilla, esperaHasta: undefined, razon: undefined });
+        cambiar(clave, s.id, { estado: "fallido", huboFallo: true, error: r.error, detalle: r.detalle, necesitaPlantilla: r.necesitaPlantilla, esperaHasta: undefined, razon: undefined });
         // Avisa en pantalla, esté donde esté la asesora (23 dic 2026).
         avisarFalloSalida({ tipo: s.tipo, cliente: s.cliente ?? null, motivo: motivoCortoDeFallo(r.error) });
+        // El servidor lo guardó al fallar y lo sigue reintentando: se lee la lista para que el resto del equipo lo vea marcado.
+        setTimeout(leerSalidasPendientes, 3_000);
         return;
       }
       const motivoEspera: MotivoDeEspera = d.porLimite ? "limite" : "falla";
       cambiar(clave, s.id, {
         estado: "esperando",
+        huboFallo: true,
         error: r.error,
         detalle: r.detalle,
         intentos: d.porLimite ? s.intentos : s.intentos + 1,
@@ -284,6 +310,12 @@ export function reintentarSalida(clave: string, id: number): void {
 /** Quita un envío de la cola (el que falló o el que esperaba) y sigue con lo que venga detrás. */
 export function quitarSalida(clave: string, id: number): void {
   clearTimeout(reintentos.get(clave));
+  // Si la persona lo quita (o lo edita para mandarlo distinto), el servidor deja de reintentar el de antes.
+  const quitada = (cola.get(clave) ?? VACIA).find((x) => x.id === id);
+  if (quitada && quitada.estado !== "enviado" && (quitada.tipo === "texto" || quitada.huboFallo || quitada.intentos > 0)) {
+    avisarAlServidor({ op: "descartar", clave: quitada.uid });
+    setTimeout(leerSalidasPendientes, 2_500);
+  }
   sacar(clave, id);
   void procesar(clave);
 }

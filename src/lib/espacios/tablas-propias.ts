@@ -355,6 +355,7 @@ export const TABLAS_PROPIAS: ReadonlySet<string> = new Set([
   "tienda_avisos",
   "tienda_chat_conversaciones",
   "tienda_chat_mensajes",
+  "tienda_chat_salida",
   "tienda_chats_icomfly",
   "tienda_cuanto_hay",
   "tienda_cuanto_hay_fotos",

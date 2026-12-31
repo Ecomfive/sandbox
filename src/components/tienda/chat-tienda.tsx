@@ -33,6 +33,8 @@ import {
 import type { PlantillaChat } from "@/lib/tienda/chat-tienda-datos";
 import { soloCortesiaAlFinal } from "@/lib/tienda/por-atender";
 import { ChatIcon } from "@/lib/nav-icons";
+import { SalidasDelChat, useSalidasPendientes } from "./salidas-pendientes";
+import { salidasDe } from "@/lib/tienda/salida-servidor";
 import { alSalirAlgo, conocerChat, encolarSalida, limpiarEnviadas, quitarSalida, reintentarSalida, useSalidaChat, type Salida } from "./cola-salida-chat";
 import { textoDeError } from "@/lib/tienda/salida-chat";
 import { debePreguntarIA } from "@/lib/tienda/ia-chat";
@@ -532,6 +534,8 @@ export function ChatTienda({
   const [chat, setChat] = useState<EstadoChat | null>(() => chatsVistos.get(clave) ?? null);
   // Lo que se está mandando (23 dic 2026): sale al instante en la conversación y se manda por detrás.
   const salidas = useSalidaChat(clave);
+  // Lo que no salió y el servidor sigue reintentando, de esta u otra pestaña o persona (31 dic 2026): se ve para todos los que ven este chat.
+  const delServidor = salidasDe(useSalidasPendientes(), destino).filter((x) => !salidas.some((l) => l.uid === x.clave));
   const [texto, setTexto] = useState("");
   // Después de escribirle al cliente con la IA activa se le pregunta a la asesora si la apaga (23 dic 2026).
   const [preguntaIA, setPreguntaIA] = useState(false);
@@ -646,7 +650,7 @@ export function ChatTienda({
     const id = chat.mensajes.at(-1)?.id ?? null;
     if (id === null || autoLeido.current === id || !soloCortesiaAlFinal(chat.mensajes)) return;
     autoLeido.current = id;
-    void marcarChatTienda(destino, true, nombreCliente, id)
+    void marcarChatTienda(destino, true, nombreCliente, id, "automatico")
       .then((r) => {
         if (!r.error) void leer();
       })
@@ -735,7 +739,7 @@ export function ChatTienda({
   async function marcar(leido: boolean) {
     setOcupado(true);
     // El último mensaje que se ve: así el servidor no tiene que volver a pedirle la conversación a iComfly.
-    const r = await marcarChatTienda(destino, leido, nombreCliente, chat?.mensajes.at(-1)?.id ?? null).catch(() => ({ error: "No se pudo comunicar con el servidor." }));
+    const r = await marcarChatTienda(destino, leido, nombreCliente, chat?.mensajes.at(-1)?.id ?? null, "chat").catch(() => ({ error: "No se pudo comunicar con el servidor." }));
     setOcupado(false);
     if (r.error) return mostrarToast(r.error, "destructive");
     mostrarToast(leido ? "Marcado como leído: sale de «sin responder» hasta que el cliente vuelva a escribir." : "Marcado como no leído: queda en «sin responder».");
@@ -913,6 +917,7 @@ export function ChatTienda({
               alPlantilla={() => setPlantillas(true)}
             />
           ))}
+          <SalidasDelChat salidas={delServidor} />
         </ol>
       )}
 
