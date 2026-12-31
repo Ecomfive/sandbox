@@ -4,7 +4,7 @@
 
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { partirEnLineas, textoPdf } from "../tabla/pdf";
-import { nombreTienda, textoLinea, TIENDAS_OCEANS, type Ajuste, type ResumenDelivery } from "./control-envios";
+import { esClickSi, nombreTienda, sinTiendaDe, textoLinea, TIENDAS_OCEANS, type Ajuste, type ResumenDelivery } from "./control-envios";
 
 export interface DatosRecibo {
   numero: string;
@@ -16,7 +16,9 @@ export interface DatosRecibo {
   /** Su nombre en el sistema («July Calle»). */
   nombre: string;
   cedula: string;
-  lineas: { detalle: string; monto: number }[];
+  /** Los títulos de `celdas`: una por ficha (Ciudad, Zona 5) y «Propinas y ajustes», si los hay. Vacío: solo detalle y monto. */
+  columnas: string[];
+  lineas: { detalle: string; celdas?: number[]; monto: number }[];
   total: number;
   /** «95 entregas × $3.65 · …». */
   explicacion: string;
@@ -40,7 +42,7 @@ export async function reciboPdf(d: DatosRecibo): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle(textoPdf(`Recibo ${d.numero}`));
   doc.setAuthor("Oceans Ecommerce S.A.");
-  const pagina = doc.addPage([612, 792]);
+  let pagina = doc.addPage([612, 792]);
   const normal = await doc.embedFont(StandardFonts.Helvetica);
   const negrita = await doc.embedFont(StandardFonts.HelveticaBold);
   const izq = 64;
@@ -51,8 +53,15 @@ export async function reciboPdf(d: DatosRecibo): Promise<Uint8Array> {
     const s = textoPdf(t);
     pagina.drawText(s, { x: (612 - f.widthOfTextAtSize(s, tam)) / 2, y, size: tam, font: f, color });
   };
+  // Con muchos ajustes o fichas sigue en otra hoja: nada se escribe encima de la firma.
+  const cabe = (alto: number) => {
+    if (y - alto >= 56) return;
+    pagina = doc.addPage([612, 792]);
+    y = 730;
+  };
   const parrafo = (t: string, tam: number, f = normal, color = TEXTO, salto = tam + 4) => {
     for (const linea of partirEnLineas(textoPdf(t), (s) => f.widthOfTextAtSize(s, tam), ancho, 20)) {
+      cabe(salto);
       pagina.drawText(linea, { x: izq, y, size: tam, font: f, color });
       y -= salto;
     }
@@ -83,12 +92,24 @@ export async function reciboPdf(d: DatosRecibo): Promise<Uint8Array> {
   y -= 14;
 
   pagina.drawText("Detalle", { x: izq, y, size: 10, font: negrita, color: TEXTO });
+  // Las columnas de en medio, repartidas entre el detalle y el monto, alineadas a la derecha.
+  const paso = Math.min(88, 360 / Math.max(1, d.columnas.length));
+  const columna = (i: number) => der - paso * (d.columnas.length - i) + (paso - 74) * 0.5;
+  d.columnas.forEach((c, i) => {
+    const t = textoPdf(c);
+    pagina.drawText(t, { x: columna(i) - negrita.widthOfTextAtSize(t, 8), y, size: 8, font: negrita, color: GRIS });
+  });
   pagina.drawText("Monto", { x: der - negrita.widthOfTextAtSize("Monto", 10), y, size: 10, font: negrita, color: TEXTO });
   y -= 6;
   pagina.drawLine({ start: { x: izq, y }, end: { x: der, y }, thickness: 0.8, color: TEXTO });
   y -= 15;
   for (const l of d.lineas) {
+    cabe(16);
     const m = monto(l.monto);
+    l.celdas?.forEach((n, i) => {
+      const t = n ? monto(n) : "-";
+      pagina.drawText(t, { x: columna(i) - normal.widthOfTextAtSize(t, 9), y, size: 9, font: normal, color: GRIS });
+    });
     pagina.drawText(textoPdf(l.detalle), { x: izq, y, size: 10, font: normal, color: TEXTO });
     pagina.drawText(m, { x: der - normal.widthOfTextAtSize(m, 10), y, size: 10, font: normal, color: TEXTO });
     y -= 16;
@@ -110,6 +131,7 @@ export async function reciboPdf(d: DatosRecibo): Promise<Uint8Array> {
   // El recuadro de la firma, abajo.
   const alto = 150;
   const base = 64;
+  cabe(alto + 12);
   pagina.drawRectangle({ x: izq, y: base, width: ancho, height: alto, borderColor: TEXTO, borderWidth: 0.8 });
   pagina.drawText("Firma del repartidor:", { x: izq + 12, y: base + alto - 20, size: 10, font: negrita, color: TEXTO });
   if (d.firma) {
@@ -129,10 +151,14 @@ export async function reciboPdf(d: DatosRecibo): Promise<Uint8Array> {
   return doc.save();
 }
 
+const r2 = (n: number) => Math.round(n * 100) / 100;
 const plata = (n: number) => `$${monto(n)}`;
 const fechaLarga = (iso: string) => iso.split("-").reverse().join("/");
 
-/** Lo que lleva el recibo de una semana: las tiendas de Oceans en su orden, las propinas, cada ajuste con su motivo y el total. */
+/**
+ * Lo que lleva el recibo de una semana: las tiendas de Oceans en su orden, cada una con sus propinas y ajustes adentro (31 dic 2026, pedido de María José)
+ * y, si el delivery lleva varias fichas (Deimibel), una columna por ficha: el pago es uno solo. Lo mandado antes de esa fecha sale como se le mandó.
+ */
 export function armarRecibo(p: {
   numero: string;
   semana: string;
@@ -141,7 +167,7 @@ export function armarRecibo(p: {
   nombreCompleto: string;
   nombre: string;
   cedula: string;
-  resumen: Pick<ResumenDelivery, "porTienda" | "propinas" | "clicksi" | "totalOceans" | "lineas">;
+  resumen: Pick<ResumenDelivery, "porTienda" | "propinas" | "ajustes" | "extras" | "sinTienda" | "fichas" | "clicksi" | "totalOceans" | "lineas">;
   ajustes: Ajuste[];
   firmadoEn: string;
   codigo: string;
@@ -152,16 +178,36 @@ export function armarRecibo(p: {
     return i < 0 ? 99 : i;
   };
   const tiendas = Object.entries(p.resumen.porTienda).sort(([a], [b]) => orden(a) - orden(b) || a.localeCompare(b));
-  const lineas = [
-    ...tiendas.map(([t, m]) => ({ detalle: `Envíos ${nombreTienda(t)}`, monto: m })),
-    ...(p.resumen.propinas ? [{ detalle: "Propinas", monto: p.resumen.propinas }] : []),
-    ...p.ajustes.filter((a) => a.tipo === "ajuste").map((a) => ({ detalle: a.motivo, monto: a.monto })),
+  const { extras } = p.resumen;
+  const fichas = extras ? (p.resumen.fichas ?? []) : [];
+  const deMas = (t: string) => r2((extras?.[t]?.propinas ?? 0) + (extras?.[t]?.ajustes ?? 0));
+  const hayDeMas = tiendas.some(([t]) => deMas(t));
+  const columnas = extras && (fichas.length || hayDeMas) ? [...(fichas.length ? fichas.map((f) => f.titulo) : ["Envíos"]), ...(hayDeMas ? ["Propinas y ajustes"] : [])] : [];
+  // Lo de una ficha ya trae las propinas de sus pedidos: se le quitan para que salgan una sola vez, en su columna.
+  const envios = (t: string, total: number) => (fichas.length ? fichas.map((f) => r2((f.porTienda[t] ?? 0) - (f.extras?.[t]?.propinas ?? 0))) : [r2(total - deMas(t))]);
+  const lineas: DatosRecibo["lineas"] = [
+    ...tiendas.map(([t, m]) => ({ detalle: `Envíos ${nombreTienda(t)}`, monto: m, ...(columnas.length ? { celdas: [...envios(t, m), ...(hayDeMas ? [deMas(t)] : [])] } : {}) })),
+    ...(extras
+      ? sinTiendaDe(p.resumen)
+        ? [{ detalle: "Propinas y ajustes sin tienda", monto: sinTiendaDe(p.resumen) }]
+        : []
+      : [
+          ...(p.resumen.propinas ? [{ detalle: "Propinas", monto: p.resumen.propinas }] : []),
+          ...p.ajustes.filter((a) => a.tipo === "ajuste").map((a) => ({ detalle: a.motivo, monto: a.monto })),
+        ]),
   ];
   if (!lineas.length) lineas.push({ detalle: "Envíos de la semana", monto: 0 });
+  const motivos = p.ajustes.filter((a) => a.tipo === "ajuste" && !esClickSi(a.tienda)).map((a) => `${a.monto < 0 ? "-" : ""}${plata(Math.abs(a.monto))} ${a.tienda ? `${nombreTienda(a.tienda)}, ` : ""}${a.motivo}`);
+  // Las partes suman el monto: cada ficha y, si hay, los ajustes de ClickSi anotados a mano (no son de una ficha).
+  const partesClickSi = fichas.filter((f) => f.clicksi).map((f) => ({ titulo: f.titulo, monto: f.clicksi }));
+  const otroClickSi = fichas.length ? r2(p.resumen.clicksi - partesClickSi.reduce((s, f) => s + f.monto, 0)) : 0;
+  const deClickSi = [...partesClickSi, ...(otroClickSi ? [{ titulo: "propinas y ajustes", monto: otroClickSi }] : [])].map((f) => `${f.titulo} ${f.monto < 0 ? "-" : ""}${plata(Math.abs(f.monto))}`).join(", ");
   const usados = p.resumen.lineas.filter((l) => l.cantidad > 0).map((l) => textoLinea(l));
   const explicacion = [
     usados.length ? `${usados.join(" · ")}.` : "Sin pedidos pagados.",
-    p.resumen.clicksi ? `Lo de ClickSi (${plata(p.resumen.clicksi)}) lo paga ClickSi aparte y no va en este recibo.` : "",
+    // Con la tienda en cada ajuste, los motivos van aquí (en la tabla solo sale el monto).
+    extras && motivos.length ? `Ajustes: ${motivos.join(" · ")}.` : "",
+    p.resumen.clicksi ? `Lo de ClickSi (${plata(p.resumen.clicksi)}${deClickSi ? `: ${deClickSi}` : ""}) lo paga ClickSi aparte y no va en este recibo.` : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -173,6 +219,7 @@ export function armarRecibo(p: {
     nombreCompleto: p.nombreCompleto,
     nombre: p.nombre,
     cedula: p.cedula,
+    columnas,
     lineas,
     total: p.resumen.totalOceans,
     explicacion,

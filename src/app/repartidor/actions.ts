@@ -15,6 +15,7 @@ import { motivoDevuelto, planParcial } from "@/lib/despacho/entrega-parcial";
 import { COLUMNAS_PAGO, type PagoDePedido } from "@/lib/tienda/pago-anticipado";
 import { leerRecogido, motivoNoRecogidoDespacho } from "@/lib/despacho/avisos-repartidor";
 import { leerPrecioCliente } from "@/lib/despacho/otro-precio";
+import { avisarPrecio, quitarAvisoPrecio } from "@/lib/despacho/aviso-precio-servidor";
 import { AVISO_PRACTICA, enPractica } from "@/lib/despacho/practica";
 import { carpetaDepositos, nombreDeposito } from "@/lib/despacho/depositos";
 import { depositosGuardados } from "@/lib/despacho/depositos-servidor";
@@ -216,6 +217,20 @@ export async function pedirOtroPrecio(itemId: string, datos: FormData): Promise<
   if (error) return { error: "No se pudo enviar. Vuelve a probar." };
   if (!hecho?.length) return { error: "Ya está en revisión: espera la respuesta aquí mismo." };
   await registrar(supabase, itemId, cuenta, `El cliente dice otro precio: ${leido.precio.toFixed(2)} (en el sistema ${original.toFixed(2)}). Enviado a atención al cliente con la foto del chat.`);
+  // A quien responde le llega al momento y se le pone en rojo Pedidos de tienda (31 dic 2026, pedido de María José).
+  after(async () => {
+    const s = createServiceClient();
+    const { data: o } = orden ? await s.from("ven_ordenes").select("numero, unidad_id").eq("id", orden).maybeSingle() : { data: null };
+    await avisarPrecio(s, {
+      itemId,
+      unidadId: ((o?.unidad_id ?? fila.unidad_id) as string | null) ?? null,
+      numero: String(o?.numero ?? fila.numero_pedido ?? "").replace(/^#/, "") || "sin número",
+      tienda: etiquetaLimpia("tienda", fila.tienda_texto as string | null),
+      delivery: cuenta.nombre,
+      original,
+      cliente: leido.precio,
+    });
+  });
   revalidatePath("/repartidor");
   return {};
 }
@@ -424,6 +439,7 @@ export async function entregarPedido(itemId: string, datos: FormData): Promise<R
   // Un reparto de Cambios y reembolsos entregado pasa su solicitud a Hecho (como en el tablero). Si el cliente no entregó el producto, sigue abierta.
   if (recogido?.recogido !== "no") await hechoDesdeDespacho(supabase, itemId, { id: null, nombre: quien(cuenta) }).catch(() => null);
   actualizarPedidosDespues(cuenta);
+  if (fila.precio_estado === "pendiente") after(() => quitarAvisoPrecio(createServiceClient(), itemId));
   for (const p of RUTAS) revalidatePath(p);
   return {};
 }
@@ -493,6 +509,7 @@ export async function noEntregarPedido(itemId: string, datos: FormData): Promise
   await registrar(supabase, itemId, cuenta, `${tipo === "POSPUESTO" ? "Por devolver a bodega" : "Fallido"}: ${texto}${fotos.nuevas ? ` · ${fotos.nuevas} foto${fotos.nuevas === 1 ? "" : "s"}` : ""}`);
   // Con fecha nueva ya no se crea la fila de ese día (29 dic 2026): el pedido vuelve a bodega y sale desde Envíos Delivery › Reprogramados.
   actualizarPedidosDespues(cuenta);
+  if (fila.precio_estado === "pendiente") after(() => quitarAvisoPrecio(createServiceClient(), itemId));
   for (const p of RUTAS) revalidatePath(p);
   return {};
 }

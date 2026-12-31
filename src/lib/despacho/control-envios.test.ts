@@ -10,6 +10,8 @@ import {
   numeroRecibo,
   propinaDeFila,
   resumenSemana,
+  sinTiendaDe,
+  textoExtras,
   tarifaCompartida,
   semanaEnLetras,
   totalesSemana,
@@ -111,6 +113,15 @@ test("resumen de la semana: tarifas de cada delivery, sus tableros juntos, tiend
   assert.equal(deimibel.entregados, 1);
   assert.equal(deimibel.cambios, 1);
   assert.equal(deimibel.totalOceans, 7.5);
+  // Un solo pago, con el detalle de cada ficha.
+  assert.deepEqual(
+    deimibel.fichas!.map((x) => [x.titulo, x.asignados, x.total]),
+    [
+      ["Ciudad", 1, 5],
+      ["Zona 5", 1, 2.5],
+    ],
+  );
+  assert.deepEqual(july.fichas, []);
   // Un delivery registrado sin pedidos igual sale (para anotarle propinas); uno sin registrar sale aparte, con las tarifas de siempre.
   assert.equal(r.find((x) => x.deliveryId === "a")!.asignados, 0);
   const suelto = r.find((x) => x.deliveryId === null)!;
@@ -179,7 +190,9 @@ test("28 dic 2026: fuera de ruta, entregas compartidas repartidas por tienda y p
   assert.equal(a.compartidas, 4);
   assert.equal(a.fueraRuta, 1);
   assert.equal(a.entregados, 2);
-  assert.deepEqual(a.porTienda, { KENKU: 7.65, NUVO: 1.82, OFERFY: 3.65 });
+  // La propina de Kenku ($2.20) va dentro de Kenku desde el 31 dic 2026; el total es el mismo.
+  assert.deepEqual(a.porTienda, { KENKU: 9.85, NUVO: 1.82, OFERFY: 3.65 });
+  assert.deepEqual(a.extras, { KENKU: { propinas: 2.2, ajustes: 0 }, CLICKSI: { propinas: 1, ajustes: 0 } });
   assert.equal(a.clicksi, 6.48);
   assert.equal(a.propinasMonday, 3.2);
   assert.equal(a.propinas, 2.2);
@@ -200,4 +213,29 @@ test("29 dic 2026: el envío se reparte al centavo y un fallido de varios pedido
   assert.deepEqual(a.porTienda, { OFERFY: 1.83, NUVO: 1.82 });
   assert.equal(a.fallidos, 1);
   assert.equal(a.totalOceans, 3.65);
+});
+
+test("31 dic 2026: la propina y el ajuste suman dentro de su tienda; en ClickSi los paga ClickSi; sin tienda van aparte", () => {
+  const d = { id: "j", nombre: "July Calle", couriers: ["JULY CALLE"], tarifas: { entrega: 3.65, cambio: 2, fueraRuta: 4 } };
+  const [r] = resumenSemana([f({}), f({ tienda: "CLICKSI" })], [d], () => [
+    { tipo: "propina", monto: 2, motivo: "Propina", tienda: "OFERFY" },
+    { tipo: "ajuste", monto: -12, motivo: "Paquete perdido", tienda: "KENKU" },
+    { tipo: "propina", monto: 1, motivo: "Propina", tienda: "CLICKSI" },
+    { tipo: "ajuste", monto: 5, motivo: "De antes, sin tienda" },
+  ]);
+  assert.deepEqual(r.porTienda, { OFERFY: 5.65, KENKU: -12 });
+  assert.equal(r.clicksi, 4.65);
+  assert.equal(r.sinTienda, 5);
+  assert.equal(sinTiendaDe(r), 5);
+  assert.equal(r.propinas, 2);
+  assert.equal(r.ajustes, -7);
+  // Lo que paga Oceans es la suma de lo que se ve: sus tiendas más lo que no tiene tienda.
+  assert.equal(r.totalOceans, -1.35);
+  assert.equal(textoExtras(r.extras!.OFERFY), "incluye $2.00 de propinas");
+  assert.equal(textoExtras(r.extras!.KENKU), "incluye −$12.00 de ajustes");
+  assert.equal(textoExtras(undefined), "");
+  // Lo mandado antes no trae `extras`: sus propinas y ajustes siguen aparte.
+  assert.equal(sinTiendaDe({ propinas: 5, ajustes: -2 }), 3);
+  assert.deepEqual(leerAjuste("propina", "3", "", " kenku "), { tipo: "propina", monto: 3, motivo: "Propina", tienda: "KENKU" });
+  assert.deepEqual(ajustesGuardados([{ tipo: "ajuste", monto: 1, motivo: "x", tienda: "NUVO" }]), [{ tipo: "ajuste", monto: 1, motivo: "x", tienda: "NUVO" }]);
 });

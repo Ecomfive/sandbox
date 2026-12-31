@@ -22,6 +22,7 @@ import {
   type ResumenDelivery,
   type RevisionFallido,
 } from "./control-envios";
+import { comprobantesPago, type ComprobantePago } from "./comprobantes-pago";
 import { nombreRepartidor } from "./panel-repartidor";
 
 export const BUCKET_RECIBOS = "despacho-recibos";
@@ -52,6 +53,8 @@ export interface SemanaGuardada {
   pdfRuta: string | null;
   codigo: string | null;
   anulados: { firmadaEn: string; pdfRuta: string; anuladaEn: string; por: string }[];
+  /** Los comprobantes de lo que se le pagó (31 dic 2026, migración 1267); sin ella, ninguno. */
+  comprobantes: ComprobantePago[];
 }
 
 const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
@@ -108,14 +111,15 @@ export function aSemana(s: Record<string, unknown>): SemanaGuardada {
     pdfRuta: (s.pdf_ruta as string | null) ?? null,
     codigo: (s.codigo as string | null) ?? null,
     anulados: Array.isArray(s.anulados) ? (s.anulados as SemanaGuardada["anulados"]) : [],
+    comprobantes: comprobantesPago(s.comprobantes_pago),
   };
 }
 
 export const COLUMNAS_DELIVERY = "id, nombre, nombre_completo, cedula, forma_pago, couriers, activo, tarifa_entrega, tarifa_cambio";
 /** Con la tarifa fuera de ruta (migración 1245); sin ella, la consulta va sin la columna. */
 const COLUMNAS_DELIVERY_1245 = `${COLUMNAS_DELIVERY}, tarifa_fuera_ruta`;
-export const COLUMNAS_SEMANA =
-  "id, delivery_id, semana, estado, ajustes, nota, detalle, total_oceans, total_clicksi, fecha_pago, enviada_en, firmada_en, pdf_ruta, codigo, anulados";
+/** Todas: así la lectura sirve con y sin la migración 1267 (comprobantes del pago). */
+export const COLUMNAS_SEMANA = "*";
 
 /** Los deliverys registrados (activos e inactivos); null sin la migración 0366. */
 export async function cargarDeliverys(supabase: SupabaseClient): Promise<Delivery[] | null> {

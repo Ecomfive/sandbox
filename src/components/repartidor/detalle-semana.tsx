@@ -1,4 +1,4 @@
-import { diaConNombre, diaCorto, finSemanaPago, textoLinea, type ResumenDelivery } from "@/lib/despacho/control-envios";
+import { diaConNombre, diaCorto, finSemanaPago, sinTiendaDe, textoLinea, type ResumenDelivery } from "@/lib/despacho/control-envios";
 import { plata } from "@/lib/despacho/panel-repartidor";
 import { NavRepartidor } from "./piezas";
 import { VinculoPagos } from "./vinculo-pagos";
@@ -9,6 +9,8 @@ import { VinculoPagos } from "./vinculo-pagos";
  */
 export function DetalleSemana({ jueves, resumen, principal }: { jueves: string; resumen: ResumenDelivery; principal: boolean }) {
   const fin = finSemanaPago(jueves);
+  // Todas las propinas y ajustes: los de cada tienda (ClickSi incluida) y los que no la dicen.
+  const deMas = Object.values(resumen.extras ?? {}).reduce((s, x) => s + x.propinas + x.ajustes, sinTiendaDe(resumen));
   return (
     <>
       <header className="flex items-center gap-2.5 bg-primario px-[18px] py-3.5 text-white">
@@ -48,6 +50,17 @@ export function DetalleSemana({ jueves, resumen, principal }: { jueves: string; 
                 </span>
               ))}
             </div>
+            {(resumen.fichas ?? []).map((f) => {
+              const suyo = f.dias.find((x) => x.dia === d.dia);
+              return suyo ? (
+                <span key={f.courier} className="flex justify-between border-t border-[#f0f0f0] pt-1.5 text-xs text-[#636363]">
+                  <span>
+                    <b className="text-[#3f3f46]">{f.titulo}</b> · {suyo.asignados} asignados, {suyo.entregados + (suyo.compartidas ?? 0) + (suyo.fueraRuta ?? 0)} entregados
+                  </span>
+                  <b>{plata(suyo.pago)}</b>
+                </span>
+              ) : null;
+            })}
           </section>
         ))}
         <section className="flex flex-col gap-1 rounded-[14px] bg-primario-suave px-3 py-2.5 text-[13px] text-[#3f3f46]">
@@ -60,10 +73,10 @@ export function DetalleSemana({ jueves, resumen, principal }: { jueves: string; 
                 <b>{plata(l.total)}</b>
               </span>
             ))}
-          {resumen.propinas + resumen.ajustes !== 0 && (
+          {deMas !== 0 && (
             <span className="flex justify-between">
               <span>Propinas y ajustes</span>
-              <b>{plata(resumen.propinas + resumen.ajustes)}</b>
+              <b>{plata(deMas)}</b>
             </span>
           )}
           <span>
