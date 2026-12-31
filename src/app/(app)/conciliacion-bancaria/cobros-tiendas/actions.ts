@@ -82,6 +82,7 @@ export async function subirLineasCobros(cuentaId: string, archivo: string, hoja:
   try {
     const buenas = filas.map(validarLinea).filter((x): x is LineaLeida => !!x);
     const r = await guardarLineas(c.supabase, { cuentaId, archivo: origenDeArchivo(String(archivo ?? "")), hoja: String(hoja ?? "").slice(0, 60), formato: formato as FormatoHoja }, buenas, c.usuario.id);
+    await registrarAuditoria({ accion: "subir_archivo_cobros", entidad: "cob_lineas", detalle: `${c.cuentas.find((x) => x.id === cuentaId)!.nombre}: ${buenas.length} líneas, ${r.nuevas} nuevas (${origenDeArchivo(String(archivo ?? ""))})` });
     return { guardados: r.guardadas, nuevas: r.nuevas, rechazados: filas.length - buenas.length };
   } catch (e) {
     return falla(e, "No se pudieron guardar las líneas del banco.");
@@ -99,6 +100,7 @@ export async function subirReporteCobros(filas: unknown[], informe: { numero: st
   if (esSE && informe!.fecha < COBROS_DESDE) return { error: "Ese informe es de antes de diciembre: aquí solo se cargan los de diciembre en adelante." };
   try {
     const r = await guardarReporte(c.supabase, buenos, esSE ? { numero: informe!.numero ? String(informe!.numero).slice(0, 40) : null, fecha: informe!.fecha } : null);
+    await registrarAuditoria({ accion: "subir_archivo_cobros", entidad: "cob_lineas", detalle: `${buenos[0]?.fuente ?? "Reporte"}: ${buenos.length} cobros${informe?.fecha ? `, informe del ${informe.fecha}` : ""}` });
     return { ...r, rechazados: filas.length - buenos.length };
   } catch (e) {
     return falla(e, "No se pudo guardar el reporte.");

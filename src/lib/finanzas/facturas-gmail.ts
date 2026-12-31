@@ -54,7 +54,7 @@ async function pedirTokens(cfg: ConfigGmail, cuerpo: Record<string, string>): Pr
   const json = await r.json().catch(() => null);
   if (!r.ok) {
     const motivo = json && typeof json === "object" && typeof (json as Record<string, unknown>).error === "string" ? (json as Record<string, string>).error : `HTTP ${r.status}`;
-    throw new Error(motivo === "invalid_grant" ? "Google ya no acepta el permiso: vuelve a pulsar «Conectar mi correo»." : `Google rechazó el pedido de tokens (${motivo}).`);
+    throw new Error(motivo === "invalid_grant" ? "Google ya no acepta el permiso: vuelve a conectar el correo." : `Google rechazó el pedido de tokens (${motivo}).`);
   }
   const t = leerTokensGmail(json, Date.now());
   if (!t) throw new Error("Google respondió sin tokens.");
@@ -115,28 +115,38 @@ export async function guardarConexionGmail(
   return error ? { error: /fac_gmail|column/.test(error.message) ? SIN_MIGRACION_FACTURAS : error.message } : {};
 }
 
+/** Quita el permiso en Google; si no responde, el token guardado se borra igual. */
+export async function revocarGmail(cfg: ConfigGmail, refreshCifrado: string): Promise<void> {
+  const refresh = descifrar(refreshCifrado, cfg.clave);
+  if (!refresh) return;
+  await fetch(URL_REVOCAR_GOOGLE, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ token: refresh }).toString(),
+    signal: AbortSignal.timeout(15_000),
+  }).catch(() => null);
+}
+
 /** Revoca el permiso en Google (si se puede) y borra esa conexión de la persona; lo ya leído queda. */
 export async function desconectarGmail(supabase: SupabaseClient, cfg: ConfigGmail | null, usuarioId: string, conexionId: string): Promise<{ error?: string; correo?: string }> {
   const c = await leerConexionGmail(supabase, usuarioId, conexionId);
   if (!c) return { error: "Ese correo ya no está conectado." };
   if ("error" in c) return c;
   if (c && cfg) {
-    const refresh = descifrar(c.refresh_token_cifrado, cfg.clave);
-    if (refresh) {
-      await fetch(URL_REVOCAR_GOOGLE, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ token: refresh }).toString(),
-        signal: AbortSignal.timeout(15_000),
-      }).catch(() => null);
-    }
+    await revocarGmail(cfg, c.refresh_token_cifrado);
   }
   const { error } = await supabase.from("fac_gmail").delete().eq("id", c.id).eq("usuario_id", usuarioId);
   return error ? { error: error.message } : { correo: c.correo };
 }
 
 /** Un access token vigente: lo descifra y, si está por vencer, lo renueva y guarda el nuevo. */
-export async function tokenGmail(supabase: SupabaseClient, cfg: ConfigGmail, c: ConexionGmail): Promise<string> {
+export async function tokenGmail(
+  supabase: SupabaseClient,
+  cfg: ConfigGmail,
+  c: Pick<ConexionGmail, "id" | "access_token_cifrado" | "refresh_token_cifrado" | "access_expira">,
+  /** Dónde está guardada la conexión: la de una persona (Facturas) o el correo de los bancos. */
+  tabla: "fac_gmail" | "conc_buzon" = "fac_gmail",
+): Promise<string> {
   if (!gmailNecesitaRenovar(c.access_expira, Date.now())) {
     const token = descifrar(c.access_token_cifrado, cfg.clave);
     if (token) return token;
@@ -145,7 +155,7 @@ export async function tokenGmail(supabase: SupabaseClient, cfg: ConfigGmail, c: 
   if (!refresh) throw new Error("No se pueden leer los permisos guardados (cambió FACTURAS_TOKEN_KEY): vuelve a conectar el correo.");
   const t = await pedirTokens(cfg, { grant_type: "refresh_token", refresh_token: refresh });
   const { error } = await supabase
-    .from("fac_gmail")
+    .from(tabla)
     .update({
       access_token_cifrado: cifrar(t.accessToken, cfg.clave),
       ...(t.refreshToken ? { refresh_token_cifrado: cifrar(t.refreshToken, cfg.clave) } : {}),

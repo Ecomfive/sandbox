@@ -11,6 +11,7 @@ import { Ventana } from "@/components/ui/ventana";
 import type { AdelantadoVista } from "@/lib/conciliacion/adelantados";
 import { plata } from "@/lib/conciliacion/cobros-tiendas";
 import { diaEnPanama } from "@/lib/dia-panama";
+import { anotarDescargaBancos } from "../registro-actions";
 import { noAparecePago } from "./actions";
 import { claseBoton, EnlacesPedido, VerComprobante } from "./piezas";
 
@@ -51,7 +52,7 @@ export function Adelantados({ pedidos, puedeEscribir }: { pedidos: AdelantadoVis
   ];
   return (
     <>
-      <TablaRep clave="adelantados-en-espera" etiqueta="Pagos por adelantado en espera" filas={pedidos} columnas={columnas} llave={(p) => p.ordenId} vacio="Ningún pedido está esperando su pago por adelantado." />
+      <TablaRep antesDeDescargar={async (formato, n) => (await anotarDescargaBancos("Pagos por adelantado", formato, n)).ok} clave="adelantados-en-espera" etiqueta="Pagos por adelantado en espera" filas={pedidos} columnas={columnas} llave={(p) => p.ordenId} vacio="Ningún pedido está esperando su pago por adelantado." />
       {preguntar && <Preguntar p={preguntar} alCerrar={() => setPreguntar(null)} />}
     </>
   );

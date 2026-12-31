@@ -14,6 +14,8 @@ export const TABLAS_PROPIAS: ReadonlySet<string> = new Set([
   "cli_clientes",
   "cob_comprobantes",
   "cob_lineas",
+  "conc_buzon",
+  "conc_correo_archivos",
   "cob_pedidos",
   "competencia_alertas",
   "competencia_busquedas",

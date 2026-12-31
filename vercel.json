@@ -136,6 +136,10 @@
       "schedule": "20,50 * * * *"
     },
     {
+      "path": "/api/cron/bancos",
+      "schedule": "25 12-23,0 * * *"
+    },
+    {
       "path": "/api/cron/bcv-tasa",
       "schedule": "7 */2 * * *"
     },

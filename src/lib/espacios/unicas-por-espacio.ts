@@ -10,6 +10,7 @@ export const UNICAS_POR_ESPACIO: Readonly<Record<string, readonly (readonly stri
   competencia_productos: [["pais_id","dropi_producto_id"]],
   competencia_verificaciones: [["plataforma","producto_id","nuestro_id"]],
   compras_avisos_destinatarios: [["evento","perfil_id"]],
+  conc_correo_archivos: [["huella"]],
   conc_extractos: [["clave"]],
   conc_fuentes_cobro: [["huella"]],
   conc_lineas: [["huella"]],

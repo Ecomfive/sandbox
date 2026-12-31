@@ -148,6 +148,7 @@ const SUBPAGINAS: Record<string, string> = {
   "/panel-financiero/paquete-bancario": "Paquete bancario",
   "/panel-financiero/estado-sistema": "Estado del sistema",
   "/conciliacion-bancaria/importar": "Importar",
+  "/conciliacion-bancaria/control": "Control",
   "/deliverys/cierres": "Cierres",
   "/deliverys/repartidores": "Repartidores",
   "/deliverys/importar": "Importar Excel",

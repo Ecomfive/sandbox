@@ -8,6 +8,7 @@ import { fieldClassSm } from "@/components/ui/field";
 import { plata } from "@/lib/conciliacion/cobros-tiendas";
 import type { ComprobanteVista } from "@/lib/conciliacion/cobros-tiendas-datos";
 import { ESTADO_FILA, origenDeFila, type FilaCobro } from "@/lib/conciliacion/cobros-vista";
+import { anotarDescargaBancos } from "../registro-actions";
 import { claseBoton, claseEnlace, EstadoDeFila } from "./piezas";
 
 const dia = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
@@ -91,6 +92,7 @@ export function TablaCobros({ filas, comprobantes, texto, alBuscar, vacio, puede
     <TablaRep
       clave="cobros-de-tiendas"
       etiqueta="Cobros de tiendas"
+      antesDeDescargar={async (formato, n) => (await anotarDescargaBancos("Cobros de tiendas", formato, n)).ok}
       filas={filas}
       columnas={columnas}
       llave={(f) => f.id}

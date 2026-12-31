@@ -153,6 +153,7 @@ export const PESTANAS_POR_MODULO: Record<string, Pestana[]> = {
     { etiqueta: "Cobros de tiendas", href: "/conciliacion-bancaria/cobros-tiendas" },
     { etiqueta: "Resumen de ingresos", href: "/conciliacion-bancaria/resumen-ingresos" },
     { etiqueta: "Importar", href: "/conciliacion-bancaria/importar" },
+    { etiqueta: "Control", href: "/conciliacion-bancaria/control" },
   ],
   "/deliverys": [
     { etiqueta: "Semana", href: "/deliverys" },

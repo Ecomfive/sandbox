@@ -302,6 +302,7 @@ export const PESTANAS_CON_MODULO: Record<string, { href: string; modulo: string 
     { href: "/conciliacion-bancaria/cobros-tiendas", modulo: "cobros-tiendas" },
     { href: "/conciliacion-bancaria/resumen-ingresos", modulo: "cobros-tiendas" },
     { href: "/conciliacion-bancaria/importar", modulo: "conciliacion-bancaria" },
+    { href: "/conciliacion-bancaria/control", modulo: "bancos-control" },
   ],
   // Facturas del equipo (16 dic 2026): la bandeja de revisión es solo de quien revisa (María José).
   "/facturas-equipo": [

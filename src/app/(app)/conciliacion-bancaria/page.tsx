@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { anotarEntradaBancos } from "@/lib/conciliacion/registro-bancos";
 import { ControlSegmentado } from "@/components/af4/control-segmentado";
 import { EncabezadoAF4 } from "@/components/af4/encabezado-af4";
 import { EstadoVacioAF4 } from "@/components/af4/estado-af4";
@@ -34,6 +36,7 @@ export default async function ConciliacionBancariaPage({
   searchParams: Promise<{ [k: string]: string | string[] | undefined }>;
 }) {
   const usuario = await requirePanel("/conciliacion-bancaria", "conciliacion-bancaria");
+  after(() => anotarEntradaBancos(usuario, "Conciliación"));
   const supabase = createServiceClient();
   const { cuenta, mes } = await searchParams;
 

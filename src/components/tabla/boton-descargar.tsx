@@ -19,6 +19,8 @@ export interface DescargaCompleta {
   detalle?: string;
 }
 
+export type AntesDeDescargar = (formato: "CSV" | "Excel" | "PDF", filas: number) => Promise<boolean>;
+
 const OPCION =
   "flex w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-foreground focus-visible:outline-none";
 
@@ -41,6 +43,7 @@ export function BotonDescargar<F>({
   nombreFilas,
   ayuda = "Descargar filas visibles",
   completa,
+  antesDeDescargar,
 }: {
   def: DefTabla<F>;
   filas: F[];
@@ -48,6 +51,8 @@ export function BotonDescargar<F>({
   /** Lo que dice el tooltip; cambia si lo que baja no son las filas visibles (p. ej. las seleccionadas). */
   ayuda?: string;
   completa?: DescargaCompleta;
+  /** Se llama antes de armar el archivo; si devuelve false o falla, no se descarga (los bancos anotan quién descarga). */
+  antesDeDescargar?: AntesDeDescargar;
 }) {
   const { mostrarToast } = useToast();
   const puedePdf = usePuedeDescargarPdf();
@@ -61,8 +66,14 @@ export function BotonDescargar<F>({
   // Lo que baja: las filas que se ven o, si la tabla lo pide, el detalle de cada una (un producto con variantes baja una línea por variante).
   const aDescargar = def.expandirDescarga ? filas.flatMap(def.expandirDescarga) : filas;
 
-  function descargar() {
-    if (vacio) return;
+  async function permitida(formato: "CSV" | "Excel" | "PDF"): Promise<boolean> {
+    if (!antesDeDescargar || (await antesDeDescargar(formato, aDescargar.length).catch(() => false))) return true;
+    mostrarToast("No se pudo registrar la descarga. Inténtalo de nuevo.", "destructive");
+    return false;
+  }
+
+  async function descargar() {
+    if (vacio || !(await permitida("CSV"))) return;
     const contenido = "﻿" + filasACsv(def, aDescargar);
     const url = URL.createObjectURL(new Blob([contenido], { type: "text/csv;charset=utf-8" }));
     const enlace = document.createElement("a");
@@ -80,6 +91,7 @@ export function BotonDescargar<F>({
     if (vacio || armandoExcel) return;
     setArmandoExcel(true);
     try {
+      if (!(await permitida("Excel"))) return;
       const { tablaAXlsx, nombreArchivoXlsx } = await import("@/lib/tabla/xlsx");
       const titulo = document.title.replace(/\s*·\s*Ecomfive\s*$/, "") || nombreFilas;
       const bytes = await tablaAXlsx(def, aDescargar, titulo);
@@ -103,6 +115,7 @@ export function BotonDescargar<F>({
     if (vacio || armandoPdf) return;
     setArmandoPdf(true);
     try {
+      if (!(await permitida("PDF"))) return;
       const { filasAPdf, nombreArchivoPdf } = await import("@/lib/tabla/pdf");
       const titulo = document.title.replace(/\s*·\s*Ecomfive\s*$/, "") || nombreFilas;
       const bytes = await filasAPdf(def, aDescargar, titulo, new Date(), def.pdfFoto ? fotoParaPdf : undefined);

@@ -1082,6 +1082,35 @@ export const GUIAS: GuiaModulo[] = [
     ],
   },
   {
+    modulo: "bancos-control",
+    titulo: "Control de los bancos",
+    ruta: "/conciliacion-bancaria/control",
+    resumen: "Quién ve los bancos, qué hizo cada quien, y el aviso cuando falta un archivo.",
+    secciones: [
+      {
+        titulo: "Archivos y avisos",
+        pasos: [
+          "Cada archivo dice el último día con datos y si falta. «Avisar después de» son los días sin datos nuevos que se esperan: tres cubren un fin de semana.",
+          "Marca quién recibe el aviso y pulsa «Guardar». Sale una vez al día, desde las 9 a. m., con todo lo que falta junto. También avisa si falló una lectura automática.",
+        ],
+      },
+      {
+        titulo: "Quién ve los bancos y el registro",
+        pasos: [
+          "La lista dice qué pantallas abre cada persona. El acceso se quita en Usuarios y roles; suspender la cuenta cierra sus sesiones.",
+          "El registro guarda quién entró a cada pantalla (una vez al día), qué descargó y qué cambió. Si una descarga no se puede registrar, no se hace.",
+        ],
+      },
+      {
+        titulo: "Archivos por correo",
+        pasos: [
+          "«Conectar el correo» pide el permiso en Google, solo para leer. Después escribe de quién se aceptan archivos: el correo completo o el dominio de la empresa.",
+          "Los Excel y CSV que lleguen de esos remitentes salen en Cobros de tiendas › «Subir archivos», en «Llegaron por correo». Una persona los trae, los revisa y los carga: nada entra solo.",
+        ],
+      },
+    ],
+  },
+  {
     modulo: "cobros-tiendas",
     titulo: "Cobros de tiendas",
     ruta: "/conciliacion-bancaria/cobros-tiendas",
@@ -2955,6 +2984,7 @@ export interface Novedad {
 
 /** Lo nuevo del sistema, de lo más reciente a lo más viejo. La tarea diaria del Centro de ayuda agrega aquí lo que se publica. */
 export const NOVEDADES: Novedad[] = [
+  { fecha: "2026-12-30", titulo: "Conciliación bancaria: pestaña Control", texto: "Dice quién ve los bancos, quién entró, qué descargó y qué cambió. Avisa una vez al día si falta un archivo del banco, Yappy, MiPOS o Servientrega, o si falló una lectura; ahí se elige quién recibe el aviso.", modulo: "bancos-control", href: "/conciliacion-bancaria/control" },
   { fecha: "2026-12-30", titulo: "Cobros de tiendas: una sola tabla para todas las cuentas", texto: "Yappy y MiPOS se eligen en «Cuenta» como un banco más. Cada línea dice si la concilió el sistema o una persona, con su observación y un enlace a donde se concilió, y hay una lupa por referencia, monto o pedido. «Conciliar a mano» es igual en todas, acepta varios pedidos y se deshace por transacción. La pestaña «Cobros» se quitó porque repetía lo mismo.", modulo: "cobros-tiendas", href: "/conciliacion-bancaria/cobros-tiendas" },
   { fecha: "2026-12-30", titulo: "Reportería: quien concilia sube el informe de pagos de Servientrega", texto: "Cargas y control se abre también con «Reportería: acreditar pagos», solo con el informe de pagos. Al subirlo sirve para cruzar el pago con el banco en Cobros de tiendas.", modulo: "tienda-reporteria-acreditar", href: "/tienda-reporteria/control" },
   { fecha: "2026-12-30", titulo: "Módulo nuevo: Prepublicación", texto: "En Operaciones › Productos y canales, debajo de Gestión de IDs, salen solos los productos de Compras que vienen en camino o acaban de llegar y todavía no están publicados en la plataforma del país. Ahí se fija y se aprueba el precio (con el costo + 20 %, el fulfillment, la competencia y el margen al momento), se arreglan el nombre, las fotos y los datos, y en Dropi se publica. Con su ID, el producto pasa solo a Gestión de IDs. En Drop, Effi, Dunamixfy y Droplatam se copian los datos para publicarlo allá. Quedan fuera las compras de Insumos, Oficina y las de una tienda. Hace falta la migración 1263.", modulo: "prepublicacion", href: "/prepublicacion" },
