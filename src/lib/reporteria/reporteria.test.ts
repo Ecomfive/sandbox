@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { cicloDe, type DatosCiclo } from "./ciclo";
 import { alertasDe, type DatosAlerta } from "./alertas";
-import { cobroDe, debitoDeReembolso, depositosPorAcreditar, type DatosCobro } from "./cobros";
+import { archivosQueSube, cobroDe, debitoDeReembolso, depositosPorAcreditar, type DatosCobro } from "./cobros";
 import { comoTexto, editableDeFicha, motivoValido } from "./editables";
 import { marcaDeCierre, mesElegido, mesesDeReporteria, mesesHasta, tiendasDeReporteria } from "./periodo";
 import { leerPrefactura, validarFilaPrefactura } from "./prefactura";
@@ -188,4 +188,15 @@ test("la rentabilidad por producto reparte la venta por precio y el envío prior
 test("los pedidos por acreditar se juntan por el cierre del repartidor", () => {
   const g = depositosPorAcreditar([pedido({ cierreMonto: 60 }), pedido({ id: "p2", numero: "#101" }), pedido({ id: "p3", cobro: cobroDe(cobro({ acreditado: true })) })]);
   assert.deepEqual([g.length, g[0].nombre, g[0].pedidos.length, g[0].esperado, g[0].cierre], [1, "Cierre · Ana · 03/12", 2, 60, 60]);
+});
+
+test("quien concilia sube el informe de pagos aunque vea la Reportería en solo lectura", () => {
+  const q = (editar: boolean, acreditar: boolean, conCostos = true, veTodas = true) => archivosQueSube({ permisos: { editar, acreditar }, conCostos, veTodas });
+  assert.equal(q(false, true), "pagos");
+  assert.equal(q(false, true, false), "pagos");
+  assert.equal(q(true, false), "todo");
+  assert.equal(q(true, true), "todo");
+  assert.equal(q(true, true, false), "pagos");
+  assert.equal(q(false, false), null);
+  assert.equal(q(false, true, false, false), null);
 });

@@ -8,6 +8,14 @@ export const RESPONSABLES = { seguimiento: "Seguimiento", conciliacion: "Concili
 export type Responsable = keyof typeof RESPONSABLES;
 export const esResponsable = (v: unknown): v is Responsable => typeof v === "string" && Object.hasOwn(RESPONSABLES, v);
 
+/** Qué archivos sube en Cargas y control: quien edita, los dos; quien solo concilia, el informe de pagos, vea o no la Reportería (30 dic 2026). */
+export type ArchivosQueSube = "todo" | "pagos" | null;
+export function archivosQueSube(q: { permisos: { editar: boolean; acreditar: boolean }; conCostos: boolean; veTodas: boolean }): ArchivosQueSube {
+  if (q.permisos.editar && q.conCostos) return "todo";
+  // Los informes traen los pagos de las tres tiendas: con tiendas limitadas no se suben.
+  return q.permisos.acreditar && q.veTodas ? "pagos" : null;
+}
+
 export const ORIGENES = {
   cierre: "Cierre del repartidor",
   servientrega: "Informe de Servientrega",

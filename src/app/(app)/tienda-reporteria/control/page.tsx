@@ -1,6 +1,7 @@
 import { contextoReporteria } from "@/lib/reporteria/contexto";
 import { cargarMes, sinCambiosDeCosto, sinCostos } from "@/lib/reporteria/datos";
 import { autorizacionesPendientes, cambiosAMano, lecturasYCargas, observacionesAbiertas } from "@/lib/reporteria/datos";
+import { archivosQueSube } from "@/lib/reporteria/cobros";
 import { numerosFaltantes } from "@/lib/reporteria/resumen";
 import { MarcoReporteria } from "../marco";
 import { ArchivosCargados } from "./archivos-cargados";
@@ -14,12 +15,13 @@ export const maxDuration = 60;
 // Reportería › Cargas y control: los archivos de Servientrega, las observaciones abiertas, las lecturas y los cambios a mano.
 export default async function ControlPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const ctx = await contextoReporteria(await searchParams, "control");
+  const sube = archivosQueSube(ctx);
   // Quien solo concilia sube aquí el informe de pagos y ve lo que ya se cargó.
   if (ctx.soloConcilia) {
     const { cargas } = ctx.tienda ? await lecturasYCargas(ctx.supabase, ctx.tienda) : { cargas: [] };
     return (
       <MarcoReporteria ctx={ctx} titulo="Cargas y control" ruta="/tienda-reporteria/control" faltaMigracion={false} incompleto={false}>
-        {ctx.permisos.acreditar && ctx.veTodas && <SubirArchivos tiendas={ctx.tiendas.map((t) => t.nombre)} soloPagos />}
+        {sube && <SubirArchivos tiendas={ctx.tiendas.map((t) => t.nombre)} soloPagos />}
         <ArchivosCargados cargas={cargas.filter((c) => c.tipo === "pagos")} />
       </MarcoReporteria>
     );
@@ -44,7 +46,7 @@ export default async function ControlPage({ searchParams }: { searchParams: Prom
         permisos={ctx.permisos}
         conCostos={ctx.conCostos}
         tiendas={ctx.tiendas.map((t) => t.nombre)}
-        puedeSubir={ctx.permisos.editar && ctx.conCostos && !r.faltaMigracion}
+        sube={r.faltaMigracion ? null : sube}
       />
     </MarcoReporteria>
   );
