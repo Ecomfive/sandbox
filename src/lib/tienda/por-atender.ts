@@ -30,12 +30,15 @@ export interface ChatPorAtender {
   citado?: string | null;
   /** Quién lo marcó como leído (o null): ya no está pendiente; se ve solo con «Ver también los leídos». */
   leidoPor?: string | null;
+  /** Desde dónde lo marcó (`origen-marca.ts`); null si no se guardó. */
+  leidoDesde?: string | null;
   /** El último mensaje del chat es del cliente (false: es nuestro o del bot; undefined: no se sabe). */
   delCliente?: boolean;
   /** Los pedidos de este cliente (por su número), para el número rojo de la lista. */
   pedidoIds?: string[];
   /** Quién lo marcó como no leído (o null): sigue en la lista hasta que alguien lo marque leído o le escriba. */
   noLeidoPor?: string | null;
+  noLeidoDesde?: string | null;
   /** Quién escribió el último mensaje (lista «Todos los chats»): el cliente, la IA o una persona del equipo; null si iComfly no lo dice. */
   ultimoDe?: "cliente" | "ia" | "equipo" | null;
   /** Sin ningún pedido que se pueda unir a este chat (lista «Todos los chats»; se calcula aparte y puede faltar). */
@@ -253,6 +256,8 @@ export interface MarcaNoLeido {
   tienda: string;
   conversacion: number;
   por: string;
+  /** Desde dónde se marcó (`origen-marca.ts`). */
+  desde?: string | null;
   nombre: string | null;
   telefono: string | null;
 }
@@ -268,7 +273,7 @@ export function conNoLeidos(chats: ChatPorAtender[], marcas: readonly MarcaNoLei
     const m = porLlave.get(llave(c));
     if (!m) return c;
     porLlave.delete(llave(c));
-    return { ...c, noLeidoPor: m.por, cuenta: Math.max(1, c.cuenta) };
+    return { ...c, noLeidoPor: m.por, noLeidoDesde: m.desde ?? null, cuenta: Math.max(1, c.cuenta) };
   });
   for (const m of porLlave.values()) {
     const r = recientes.get(llave(m));
@@ -288,6 +293,7 @@ export function conNoLeidos(chats: ChatPorAtender[], marcas: readonly MarcaNoLei
       apagadoEn: null,
       comprobado: true,
       noLeidoPor: m.por,
+      noLeidoDesde: m.desde ?? null,
     });
   }
   return salida;
