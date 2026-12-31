@@ -51,6 +51,12 @@ const txt = (v: unknown) =>
 const entero = (v: unknown) =>
   Number.isFinite(Number(v)) && v !== null && v !== "" ? Number(v) : null;
 
+/**
+ * Una plantilla de WhatsApp. iComfly la marca siempre como del bot (`sender_type = bot`), la haya mandado un flujo o una persona desde su panel (31 dic 2026, un caso en Oferfy: una
+ * plantilla de cortesía la mandó una persona desde iComfly y aquí decía «Bot»). El conector no dice quién: solo el panel de iComfly lo muestra («Enviada por…»).
+ */
+export const esPlantilla = (m: { tipo: string }) => /^(template|hsm|plantilla)$/i.test(m.tipo);
+
 /** De quién es un mensaje de iComfly: lo que entra es del cliente; lo que sale, del bot o de una persona. */
 export function quienDe(m: {
   direction?: unknown;
@@ -71,6 +77,10 @@ export function quienDe(m: {
 /** Las llaves donde iComfly puede decir quién escribió un mensaje (no se conoce su forma exacta: se prueban estas, de la más precisa a la más general). */
 const LLAVES_DE_NOMBRE = [
   "sender_name",
+  "created_by_name",
+  "sent_by_user_name",
+  "enviado_por",
+  "respondido_por",
   "agent_name",
   "user_name",
   "sent_by_name",
@@ -181,7 +191,7 @@ export function personaDelRemitente(r: RemitenteIcomfly, personas: PersonaDelSis
 export function conRemitentes(mensajes: MensajeChat[], personas: PersonaDelSistema[]): MensajeChat[] {
   return mensajes.map((m) => {
     const { remitente, ...resto } = m;
-    if (m.de !== "equipo" || m.autor || !remitente) return resto;
+    if ((m.de !== "equipo" && !(m.de === "bot" && esPlantilla(m))) || m.autor || !remitente) return resto;
     const p = personaDelRemitente(remitente, personas);
     return p ? { ...resto, autor: p.nombre, autorDesde: "icomfly" as const } : resto;
   });
@@ -232,8 +242,8 @@ export function mensajesDeIcomfly(datos: unknown): MensajeChat[] {
         transcripcion: txt(m.transcripcion) || null,
         vistoEn: fecha,
         autor: null,
-        // Solo de lo que escribió una persona (no el bot): quién dice iComfly que fue.
-        ...(de === "equipo" ? { remitente: remitenteDeIcomfly(m) } : {}),
+        // Solo de lo que escribió una persona (no el bot): quién dice iComfly que fue. Una plantilla viene como del bot aunque la mande una persona: si iComfly algún día trae el nombre, se lee.
+        ...(de === "equipo" || (de === "bot" && /^(template|hsm|plantilla)$/i.test(txt(m.message_type))) ? { remitente: remitenteDeIcomfly(m) } : {}),
         ...(noSalio ? { fallo: motivo } : {}),
       };
     })

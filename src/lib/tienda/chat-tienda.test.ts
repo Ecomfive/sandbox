@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { avisoDeGuia, colaTelefono, conLoNuestro, conRemitentes, personaDelRemitente, remitenteDeIcomfly, nombresCoinciden, pendientesPorPedido, esErrorDeVentana, mensajesDeIcomfly, quienDe, rellenarPlantilla, telefonoParaIcomfly, variablesDePlantilla, ventana24 } from "./chat-tienda";
+import { avisoDeGuia, colaTelefono, conLoNuestro, conRemitentes, esPlantilla, personaDelRemitente, remitenteDeIcomfly, nombresCoinciden, pendientesPorPedido, esErrorDeVentana, mensajesDeIcomfly, quienDe, rellenarPlantilla, telefonoParaIcomfly, variablesDePlantilla, ventana24 } from "./chat-tienda";
 
 test("de quién es cada mensaje", () => {
   assert.equal(quienDe({ direction: "inbound", sender_type: "contact" }), "cliente");
@@ -298,4 +298,30 @@ test("el aviso de la ventana de 24 h solo dice «pasaron más de 24 horas» cuan
   assert.match(mensajeDeVentanaCerrada("cerrada"), /^Pasaron más de 24 horas/);
   assert.doesNotMatch(mensajeDeVentanaCerrada("sin_hora"), /^Pasaron más de 24 horas/);
   assert.match(mensajeDeVentanaCerrada("sin_hora"), /no se pudo comprobar/);
+});
+
+test("una plantilla viene como del bot aunque la mande una persona: se reconoce y, si iComfly trae su nombre, se lee", () => {
+  assert.equal(esPlantilla({ tipo: "template" }), true);
+  assert.equal(esPlantilla({ tipo: "Template" }), true);
+  assert.equal(esPlantilla({ tipo: "text" }), false);
+  const msgs = mensajesDeIcomfly({
+    mensajes: [
+      { id: 1, conversation_id: 9, content: "Hola, gracias por escribirnos", message_type: "template", sender_type: "bot", direction: "outbound", status: "read", sent_by_name: "Ana Pérez" },
+      { id: 2, conversation_id: 9, content: "Hola", message_type: "text", sender_type: "bot", direction: "outbound", status: "read", sent_by_name: "Ana Pérez" },
+      { id: 3, conversation_id: 9, content: "Hola, gracias por escribirnos", message_type: "template", sender_type: "bot", direction: "outbound", status: "read" },
+    ],
+  });
+  // Solo la plantilla con nombre lo lleva: un texto del bot no es de una persona.
+  assert.deepEqual(msgs[0].remitente, { nombre: "Ana Pérez", email: null });
+  assert.equal(msgs[1].remitente, undefined);
+  assert.equal(msgs[2].remitente, null);
+});
+
+test("el nombre que trae una plantilla pasa a ser su autor; el de un texto del bot, no", () => {
+  const personas = [{ nombre: "Ana Pérez", email: "ana@ecomfive.com" }];
+  const base = { id: 1, conversacionId: 9, estado: "read", mediaUrl: null, mediaTipo: null, transcripcion: null, vistoEn: null, autor: null, remitente: { nombre: "Ana Pérez", email: null } } as const;
+  const [plantilla, texto] = conRemitentes([{ ...base, de: "bot", tipo: "template", texto: "a" }, { ...base, id: 2, de: "bot", tipo: "text", texto: "b" }], personas);
+  assert.equal(plantilla.autor, "Ana Pérez");
+  assert.equal(plantilla.autorDesde, "icomfly");
+  assert.equal(texto.autor, null);
 });

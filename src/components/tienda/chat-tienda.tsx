@@ -23,6 +23,7 @@ import {
 import { leerDelServidor } from "@/lib/lecturas/leer";
 import {
   buscarPlantillaPersonalizada,
+  esPlantilla,
   esPlantillaPersonalizada,
   limiteDeIcomfly,
   rellenarPlantilla,
@@ -69,8 +70,10 @@ function Burbuja({ m, alVerImagen }: { m: MensajeChat; alVerImagen: (m: MensajeC
       ? null
       : m.autor
         ? { texto: m.autor, desdeIcomfly: m.autorDesde === "icomfly", persona: true }
-        : m.de === "bot"
-          ? { texto: "🤖 Bot", desdeIcomfly: false, persona: false }
+        : m.de === "bot" && esPlantilla(m)
+          ? { texto: "Plantilla de iComfly", desdeIcomfly: false, persona: false }
+          : m.de === "bot"
+            ? { texto: "🤖 Bot", desdeIcomfly: false, persona: false }
           : m.origenSinNombre === "flujo"
             ? { texto: "Flujo de iComfly", desdeIcomfly: false, persona: false }
             : m.origenSinNombre === "persona"
@@ -133,7 +136,9 @@ function Burbuja({ m, alVerImagen }: { m: MensajeChat; alVerImagen: (m: MensajeC
                 ? `${quien.texto}: lo escribió directo en iComfly`
                 : quien.persona
                   ? `Lo mandó ${quien.texto} desde el sistema`
-                  : m.de === "bot"
+                  : m.de === "bot" && esPlantilla(m)
+                    ? "Una plantilla de WhatsApp mandada desde iComfly: puede ser de un flujo automático o de una persona que la envió desde su panel (iComfly la marca siempre como del bot y no le dice a este sistema quién fue). Para saberlo, ábrela en iComfly: bajo el mensaje dice «Enviada por…» si la mandó una persona."
+                    : m.de === "bot"
                     ? "Lo mandó el bot de iComfly"
                     : m.origenSinNombre === "flujo"
                       ? "Lo mandó un flujo automático de iComfly: dice lo mismo que el texto de uno de los flujos de la tienda"
