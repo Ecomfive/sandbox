@@ -82,7 +82,7 @@ test("un mensaje con dos archivos se guarda completo o no se da por leído", asy
     const leer = () => guardarMensaje(base, "t", "m1", ["banco-ejemplo.com"]);
     await assert.rejects(leer, /no se pudo guardar un archivo/);
     // Falló el segundo: no quedó nada anotado, así que se vuelve a leer.
-    assert.deepEqual(filas, []);
+    assert.equal(filas.length, 0);
     fallaEl = "ninguno";
     assert.equal(await leer(), 2);
     assert.deepEqual(filas.map((f) => [f.mensaje_id, f.nombre]), [["m1", "uno.csv"], ["m1", "dos.csv"]]);
