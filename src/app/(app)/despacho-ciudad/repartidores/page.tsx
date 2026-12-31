@@ -15,14 +15,16 @@ import { cargarPlantillasContacto, tiendasDeMensaje } from "@/lib/despacho/mensa
 import { CobroApp, type RepartidorMipos } from "@/components/despacho/cobro-app";
 import { cargarCuentasPago, urlDelQr } from "@/lib/despacho/como-pagar-servidor";
 import { repartidoresParaCuenta } from "@/lib/despacho/panel-repartidor";
+import { gestionaCuentasRepartidor } from "@/lib/despacho/permiso-cuentas";
 
 export const metadata = { title: "Cuentas de repartidores" };
 export const dynamic = "force-dynamic";
 
-/** Envíos Delivery › Cuentas de repartidores (24 nov 2026, migración 0362): solo administradores. */
+/** Envíos Delivery › Cuentas de repartidores (24 nov 2026, migración 0362). Las cuentas: administradores y quien edita `despacho-ciudad-cuentas` (31 dic 2026); «Cobro en la app» y los mensajes, solo administradores. */
 export default async function CuentasRepartidoresPage() {
   const usuario = await requireModulo("despacho-ciudad");
-  if (!esAdministrador(usuario)) notFound();
+  const admin = esAdministrador(usuario);
+  if (!gestionaCuentasRepartidor(usuario, admin)) notFound();
   const { data, error } = await createServiceClient().from("despacho_repartidores").select("id, courier, nombre, email, activo, ultimo_ingreso_en").order("nombre");
   const cuentas: CuentaRepartidorFila[] = (data ?? []).map((c) => ({
     id: c.id as string,
@@ -67,8 +69,8 @@ export default async function CuentasRepartidoresPage() {
       ) : (
         <CuentasRepartidores cuentas={cuentas} repartidores={repartidores} nuevos={!listas.principal} entrada={entrada} />
       )}
-      <MensajesContacto plantillas={plantillas} tiendas={await tiendasDeMensaje()} />
-      <CobroApp cuentas={cuentasPago} repartidores={conMipos} faltaMigracion={pago.faltaMigracion || !!deliverys.error} actualizado={actualizado} />
+      {admin && <MensajesContacto plantillas={plantillas} tiendas={await tiendasDeMensaje()} />}
+      {admin && <CobroApp cuentas={cuentasPago} repartidores={conMipos} faltaMigracion={pago.faltaMigracion || !!deliverys.error} actualizado={actualizado} />}
     </Pagina>
   );
 }

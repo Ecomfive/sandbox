@@ -7,6 +7,7 @@ import { registrarAuditoria } from "@/lib/auditoria";
 import { ETIQUETAS } from "@/lib/despacho/etiquetas";
 import { repartidoresParaCuenta } from "@/lib/despacho/panel-repartidor";
 import { esAdministrador } from "@/lib/permisos/acceso";
+import { MODULO_CUENTAS_REPARTIDOR } from "@/lib/despacho/permiso-cuentas";
 import { exigirAcceso } from "@/lib/seguridad/exigir-acceso";
 import { esUuid } from "@/lib/seguridad/ruta-almacen";
 import { avisoTrasClaveNueva, avisoTrasSuspender, detalleSalida } from "@/lib/seguridad/sesiones";
@@ -25,11 +26,16 @@ const claveTemporal = (largo = 14) => Array.from({ length: largo }, () => ALFABE
 const CORREO = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
 const SIN_MIGRACION = "Falta correr en Supabase la migración 0362 (panel del repartidor).";
 
-async function exigirAdministrador() {
+/** Quien maneja las cuentas: un administrador o quien edita `despacho-ciudad-cuentas` (31 dic 2026, Yiletsi), de toda la empresa. */
+async function exigirGestorCuentas() {
   const usuario = await getUsuarioActual();
-  if (!usuario || !esAdministrador(usuario)) return null;
-  return usuario;
+  if (!usuario) return null;
+  if (esAdministrador(usuario)) return usuario;
+  const acceso = await exigirAcceso({ modulo: MODULO_CUENTAS_REPARTIDOR, escritura: true, todaLaEmpresa: true });
+  return acceso.usuario ?? null;
 }
+
+const SIN_PERMISO = "No tienes permiso para manejar las cuentas de los deliverys.";
 
 /** Los repartidores del Espacio 1: la lista de Monday y los registrados en Control de envíos. */
 async function repartidoresDelPrincipal(): Promise<string[]> {
@@ -48,8 +54,8 @@ export interface CuentaRepartidorFila {
 
 /** Crea la cuenta de un repartidor (unida a su nombre en Envíos Delivery) y devuelve su clave temporal. */
 export async function crearCuentaRepartidor(courierElegido: string, nombre: string, email: string): Promise<{ error?: string; clave?: string; cuenta?: CuentaRepartidorFila }> {
-  const admin = await exigirAdministrador();
-  if (!admin) return { error: "Solo un administrador crea las cuentas de los repartidores." };
+  const admin = await exigirGestorCuentas();
+  if (!admin) return { error: SIN_PERMISO };
   // Las listas de Monday son del Espacio 1; en otro espacio el repartidor se escribe y queda en la lista de ese espacio.
   const { principal, repartidores } = await listasDelEspacio();
   const courier = principal ? courierElegido : nombreDeLista(courierElegido);
@@ -85,7 +91,7 @@ export async function crearCuentaRepartidor(courierElegido: string, nombre: stri
 
 /** Clave temporal nueva (la olvidó o nunca entró); cierra sus sesiones abiertas. */
 export async function nuevaClaveRepartidor(cuentaId: string): Promise<{ error?: string; clave?: string; aviso?: string }> {
-  if (!(await exigirAdministrador())) return { error: "Solo un administrador puede hacer esto." };
+  if (!(await exigirGestorCuentas())) return { error: SIN_PERMISO };
   if (!esUuid(cuentaId)) return { error: "Cuenta no válida." };
   const supabase = createServiceClient();
   const { data } = await supabase.from("despacho_repartidores").select("usuario_id, nombre").eq("id", cuentaId).maybeSingle();
@@ -104,9 +110,51 @@ export async function nuevaClaveRepartidor(cuentaId: string): Promise<{ error?: 
   return aviso ? { clave, aviso } : { clave };
 }
 
+/**
+ * Corrige el nombre, el repartidor o el correo de una cuenta (31 dic 2026). El correo nuevo cambia también el de entrada (la clave sigue igual) y se
+ * cierran sus sesiones; no puede ser de alguien del equipo ni de otro delivery.
+ */
+export async function editarCuentaRepartidor(cuentaId: string, courierElegido: string, nombre: string, email: string): Promise<{ error?: string; aviso?: string }> {
+  if (!(await exigirGestorCuentas())) return { error: SIN_PERMISO };
+  if (!esUuid(cuentaId)) return { error: "Cuenta no válida." };
+  const { principal } = await listasDelEspacio();
+  const courier = principal ? String(courierElegido ?? "") : nombreDeLista(courierElegido);
+  const correo = String(email ?? "").trim().toLowerCase();
+  const nombreLimpio = String(nombre ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+  if (!nombreLimpio) return { error: "Falta el nombre." };
+  if (!CORREO.test(correo)) return { error: "Escribe un correo válido." };
+  const supabase = createServiceClient();
+  const { data: antes } = await supabase.from("despacho_repartidores").select("usuario_id, courier, nombre, email").eq("id", cuentaId).maybeSingle();
+  if (!antes) return { error: "La cuenta ya no existe." };
+  // El repartidor: el de la lista (o el mismo que ya tenía, aunque ya no salga en ella).
+  if (courier !== antes.courier && (principal ? !(await repartidoresDelPrincipal()).includes(courier) : !courier)) return { error: principal ? "Elige el repartidor de la lista." : "Escribe el nombre del repartidor en Envíos Delivery." };
+  const cambiaCorreo = correo !== String(antes.email).toLowerCase();
+  if (cambiaCorreo) {
+    const { count: esDelEquipo } = await supabase.from("perfiles").select("id", { count: "exact", head: true }).ilike("email", correo);
+    if ((esDelEquipo ?? 0) > 0) return { error: "Ese correo es de una persona del equipo. Usa otro para el repartidor." };
+    const { count: otraCuenta } = await supabase.from("despacho_repartidores").select("id", { count: "exact", head: true }).ilike("email", correo).neq("id", cuentaId);
+    if ((otraCuenta ?? 0) > 0) return { error: "Ese correo ya es de otro delivery." };
+    const { error } = await supabase.auth.admin.updateUserById(antes.usuario_id as string, { email: correo, email_confirm: true });
+    if (error) return { error: error.message.toLowerCase().includes("already") ? "Ya existe una cuenta con ese correo." : "No se pudo cambiar el correo." };
+  }
+  const { error } = await supabase.from("despacho_repartidores").update({ courier, nombre: nombreLimpio, email: correo }).eq("id", cuentaId);
+  if (error) return { error: cambiaCorreo ? "El correo de entrada ya cambió, pero no se pudo guardar el resto. Vuelve a guardar." : "No se pudo guardar." };
+  const fallaSesiones = cambiaCorreo ? ((await cerrarSesionesDe(antes.usuario_id as string)).error ?? null) : null;
+  await registrarAuditoria({
+    accion: "editar_usuario",
+    entidad: "despacho_repartidores",
+    entidadId: antes.usuario_id as string,
+    detalle: `Cuenta del panel del repartidor: ${nombreLimpio}`,
+    antes: { Nombre: antes.nombre, Repartidor: antes.courier, Correo: antes.email },
+    despues: { Nombre: nombreLimpio, Repartidor: courier, Correo: correo },
+  });
+  revalidatePath("/despacho-ciudad/repartidores");
+  return fallaSesiones ? { aviso: `Quedó, pero no se pudieron cerrar sus sesiones abiertas (${fallaSesiones}).` } : {};
+}
+
 /** Desactiva o reactiva la cuenta: desactivada, queda fuera del panel, se le bloquea el ingreso y se cierran sus sesiones. */
 export async function cambiarCuentaRepartidorActiva(cuentaId: string, activo: boolean): Promise<{ error?: string; aviso?: string }> {
-  if (!(await exigirAdministrador())) return { error: "Solo un administrador puede hacer esto." };
+  if (!(await exigirGestorCuentas())) return { error: SIN_PERMISO };
   if (!esUuid(cuentaId) || typeof activo !== "boolean") return { error: "Cuenta no válida." };
   const supabase = createServiceClient();
   if (activo) {

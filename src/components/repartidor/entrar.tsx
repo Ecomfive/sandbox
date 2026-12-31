@@ -20,7 +20,7 @@ export function EntrarDeliveries() {
       <form action={accion} className="flex w-full max-w-[340px] flex-col gap-3.5">
         <label className="flex flex-col gap-1.5">
           <span className="text-xs font-semibold text-[#3f3f46]">Correo</span>
-          <input type="email" name="email" required autoComplete="email" className="min-h-12 rounded-[10px] border border-[#8a8a8a] bg-white px-3 text-base" />
+          <input type="email" name="email" required autoComplete="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="email" className="min-h-12 rounded-[10px] border border-[#8a8a8a] bg-white px-3 text-base" />
         </label>
         <div className="flex flex-col gap-1.5">
           <label htmlFor="clave" className="text-xs font-semibold text-[#3f3f46]">

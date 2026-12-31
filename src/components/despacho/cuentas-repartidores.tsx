@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { cambiarCuentaRepartidorActiva, crearCuentaRepartidor, nuevaClaveRepartidor, type CuentaRepartidorFila } from "@/app/(app)/despacho-ciudad/repartidores-actions";
+import { cambiarCuentaRepartidorActiva, crearCuentaRepartidor, editarCuentaRepartidor, nuevaClaveRepartidor, type CuentaRepartidorFila } from "@/app/(app)/despacho-ciudad/repartidores-actions";
 import { claseTdLista, claseThLista, MarcoTabla, Pastilla } from "@/components/panel/piezas-panel";
 import { anilloFoco, fieldClass, labelClass } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
@@ -70,6 +70,17 @@ export function CuentasRepartidores({
   const [courier, setCourier] = useState(repartidores[0] ?? "");
   const [nombre, setNombre] = useState("");
   const [email, setEmail] = useState("");
+  // Editar una cuenta (31 dic 2026): nombre, repartidor y correo, en la misma fila.
+  const [editando, setEditando] = useState<{ id: string; courier: string; nombre: string; email: string } | null>(null);
+  const guardarEdicion = () =>
+    empezar(async () => {
+      if (!editando) return;
+      const r = await editarCuentaRepartidor(editando.id, editando.courier, editando.nombre, editando.email);
+      if (r.error) return mostrarToast(r.error, "destructive");
+      mostrarToast(r.aviso ?? "Cuenta actualizada.", r.aviso ? "destructive" : undefined);
+      setEditando(null);
+      router.refresh();
+    });
 
   const crear = () =>
     empezar(async () => {
@@ -146,7 +157,43 @@ export function CuentasRepartidores({
                 </td>
               </tr>
             )}
-            {cuentas.map((c) => (
+            {cuentas.map((c) =>
+              editando?.id === c.id ? (
+              <tr key={c.id}>
+                <td className={claseTdLista}>
+                  <input aria-label="Nombre" value={editando.nombre} onChange={(e) => setEditando({ ...editando, nombre: e.target.value })} maxLength={80} className={fieldClass} />
+                </td>
+                <td className={claseTdLista}>
+                  {nuevos ? (
+                    <input aria-label="Repartidor" value={editando.courier} onChange={(e) => setEditando({ ...editando, courier: e.target.value })} maxLength={80} className={fieldClass} />
+                  ) : (
+                    <select aria-label="Repartidor" value={editando.courier} onChange={(e) => setEditando({ ...editando, courier: e.target.value })} className={fieldClass}>
+                      {(repartidores.includes(c.courier) ? repartidores : [c.courier, ...repartidores]).map((r) => (
+                        <option key={r} value={r}>
+                          {r}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </td>
+                <td className={claseTdLista}>
+                  <input aria-label="Correo para entrar" type="email" value={editando.email} onChange={(e) => setEditando({ ...editando, email: e.target.value })} className={fieldClass} />
+                </td>
+                <td className={claseTdLista} colSpan={2}>
+                  <span className="text-xs text-muted-foreground">Si cambias el correo, entra con el nuevo y la misma clave.</span>
+                </td>
+                <td className={claseTdLista}>
+                  <span className="flex flex-wrap gap-2">
+                    <button type="button" disabled={pendiente} className={botonPrincipal} onClick={guardarEdicion}>
+                      {pendiente ? "Guardando…" : "Guardar"}
+                    </button>
+                    <button type="button" disabled={pendiente} className={boton} onClick={() => setEditando(null)}>
+                      Cancelar
+                    </button>
+                  </span>
+                </td>
+              </tr>
+              ) : (
               <tr key={c.id}>
                 <td className={claseTdLista}>{c.nombre}</td>
                 <td className={claseTdLista}>{c.courier}</td>
@@ -170,6 +217,9 @@ export function CuentasRepartidores({
                     >
                       Clave nueva
                     </button>
+                    <button type="button" disabled={pendiente} className={boton} onClick={() => setEditando({ id: c.id, courier: c.courier, nombre: c.nombre, email: c.email })}>
+                      Editar
+                    </button>
                     <button
                       type="button"
                       disabled={pendiente}
@@ -188,7 +238,8 @@ export function CuentasRepartidores({
                   </span>
                 </td>
               </tr>
-            ))}
+              ),
+            )}
           </tbody>
         </table>
       </MarcoTabla>
