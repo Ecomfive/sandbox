@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { aFila, COLUMNAS_DESPACHO, tableroConsolidado } from "@/lib/despacho/datos";
 import { sinDuplicados } from "@/lib/despacho/etiquetas";
 import { nombreRepartidor, tituloTienda } from "@/lib/despacho/panel-repartidor";
+import { sinPrueba } from "@/lib/despacho/practica";
 import { formaDePago } from "@/lib/monday/columnas";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
 import { COBROS_DESDE, cruzar, cuentasDeCobros, tiendasDeCuenta, type CuentaCobros, type Cierre, type ClaveCuenta, type CobroInforme, type Comprobante, type Cruce, type Entrada, type EntregaEfectivo, type Lectura, type LineaBanco, type Metodo, type Pedido, type PedidoCobrado, type Resultado } from "./cobros-tiendas";
@@ -101,8 +102,10 @@ interface Deposito {
 
 /** Los cierres de la app con sus pedidos cobrados en efectivo, por tienda. */
 async function leerCierres(supabase: SupabaseClient, tiendas: readonly TiendaCobros[]): Promise<{ cierre: Cierre; archivo: string | null }[]> {
-  const { data, error } = await supabase.from("despacho_cierres").select("id, courier, dia, estado, depositos").gte("dia", COBROS_DESDE).neq("estado", "devuelto").order("dia").limit(1000);
-  if (error || !data?.length) return [];
+  const { data: todos, error } = await supabase.from("despacho_cierres").select("id, courier, dia, estado, depositos").gte("dia", COBROS_DESDE).neq("estado", "devuelto").order("dia").limit(1000);
+  // Los cierres del usuario de prueba no son dinero (31 dic 2026).
+  const data = sinPrueba(todos ?? []);
+  if (error || !data.length) return [];
   const dias = data.map((c) => String(c.dia));
   const [filas, consolidado] = await Promise.all([
     traerTodasLasFilas<Fila>((a, b) =>
@@ -177,7 +180,7 @@ export async function leerEfectivo(supabase: SupabaseClient, tiendas: readonly T
   const varias = new Set(filas.filter((f) => ((f.otras_ordenes as string[] | null) ?? []).length).map((f) => String(f.item_id)));
   // Un delivery con varios nombres (Deimibel y sus zonas) deposita junto.
   const nombreDe = new Map((deliverys ?? []).flatMap((d) => ((d.couriers as string[] | null) ?? []).map((c) => [nombreRepartidor(c), String(d.nombre)] as const)));
-  const suyas = sinDuplicados(filas.map((f) => aFila(f, "ciudad")), consolidado).filter((f) => [null, "efectivo"].includes(formaDePago(f.formaPago)) && f.courier && tiendas.some((t) => t.nombre === tituloTienda(f.tienda)));
+  const suyas = sinDuplicados(sinPrueba(filas).map((f) => aFila(f, "ciudad")), consolidado).filter((f) => [null, "efectivo"].includes(formaDePago(f.formaPago)) && f.courier && tiendas.some((t) => t.nombre === tituloTienda(f.tienda)));
   const ids = suyas.map((f) => f.ordenId).filter((x): x is string => !!x);
   const cobrados = new Set((await porTrozos<{ orden_id: string }>(ids, (t) => supabase.from("cob_pedidos").select("orden_id").in("orden_id", t).order("orden_id"))).map((x) => x.orden_id));
   return suyas

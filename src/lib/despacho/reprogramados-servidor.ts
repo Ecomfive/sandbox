@@ -6,6 +6,7 @@ import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitida
 import { etiquetaLimpia } from "./etiquetas";
 import { hayReprogramados, soloSusTiendas } from "./datos";
 import { MOTIVO_FUERA_RUTA, sumarDias } from "./panel-repartidor";
+import { sinPrueba } from "./practica";
 import { grupoReprogramado, motivoDeFila, salidasHasta, siguienteSalida, type GrupoReprogramado, type Reprogramado, type SalidaPedido } from "./reprogramados";
 
 export { hayReprogramados };
@@ -99,7 +100,7 @@ export async function cargarReprogramados(supabase: SupabaseClient, hoy: string)
     permitidas,
   ).limit(1000);
   if (error) return { porSalir: [], realizados: [], faltaMigracion: true };
-  const filas = ((data ?? []) as unknown as Record<string, unknown>[]).map(aReprogramado);
+  const filas = sinPrueba((data ?? []) as unknown as Record<string, unknown>[]).map(aReprogramado);
   const otras = filas.length ? await filasDeLosPedidos(supabase, filas, sumarDias(desde, -30)) : [];
   const porSalir: PorSalir[] = [];
   const realizados: Realizado[] = [];
