@@ -13,6 +13,16 @@ export const esCuentaPrueba = (cuenta: { courier: string }): boolean => nombreRe
 /** Sin lo de la cuenta de prueba: para lo que cuenta dinero o mueve paquetes de verdad (Cobros de tiendas, Reprogramados, paquetes perdidos). */
 export const sinPrueba = <T extends { courier?: unknown }>(filas: readonly T[]): T[] => filas.filter((f) => nombreRepartidor(f.courier as string | null) !== REPARTIDOR_PRUEBA);
 
+/**
+ * Lo que suma el resumen de Envíos Delivery (31 dic 2026): con todos los repartidores, sin los pedidos de prueba, y cuántos se dejaron fuera; con un
+ * repartidor elegido (también el de prueba), todo lo suyo.
+ */
+export function paraResumen<T extends { courier?: unknown }>(filas: readonly T[], conTodos: boolean): { filas: T[]; dePrueba: number } {
+  if (!conTodos) return { filas: [...filas], dePrueba: 0 };
+  const reales = sinPrueba(filas);
+  return { filas: reales, dePrueba: filas.length - reales.length };
+}
+
 export const enPractica = (cuenta: { courier: string }, hoy: string): boolean => hoy < APP_REAL_DESDE && !esCuentaPrueba(cuenta);
 
 export const AVISO_PRACTICA = "Modo práctica: no se guardó nada. Márcalo en Monday, como siempre.";
