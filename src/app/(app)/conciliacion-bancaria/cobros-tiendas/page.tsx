@@ -39,8 +39,9 @@ export default async function CobrosTiendasPage({ searchParams }: { searchParams
 
   const hoy = diaEnPanama();
   const linea = typeof sp.linea === "string" && UUID.test(sp.linea) ? sp.linea : null;
-  // Un enlace a una línea abre el mes de esa línea.
-  const { data: suya } = linea ? await supabase.from("conc_lineas").select("fecha").eq("id", linea).maybeSingle() : { data: null };
+  const cobro = !linea && typeof sp.cobro === "string" && UUID.test(sp.cobro) ? sp.cobro : null;
+  // Un enlace a una línea o a una transacción abre su mes.
+  const { data: suya } = linea || cobro ? await supabase.from(linea ? "conc_lineas" : "conc_fuentes_cobro").select("fecha").eq("id", (linea ?? cobro)!).maybeSingle() : { data: null };
   const meses = mesesDeReporteria(hoy).filter((m) => m >= COBROS_DESDE.slice(0, 7));
   const pedido = suya ? String(suya.fecha).slice(0, 7) : mesElegido(sp.mes, hoy);
   const mes = meses.includes(pedido) ? pedido : meses[0];
@@ -55,7 +56,7 @@ export default async function CobrosTiendasPage({ searchParams }: { searchParams
     <Pagina ancho="ancha" className="flex flex-col gap-4">
       <EncabezadoPagina titulo="Cobros de tiendas" oculto />
       <CobrosTiendas
-        key={`${mes}|${verAdelantados}|${primero ?? ""}`}
+        key={`${mes}|${verAdelantados}|${primero ?? ""}|${linea ?? cobro ?? ""}`}
         datos={datos}
         pendientes={pendientes}
         adelantados={[...adelantados].sort((a, b) => Number(b.ordenId === primero) - Number(a.ordenId === primero))}
@@ -66,7 +67,7 @@ export default async function CobrosTiendasPage({ searchParams }: { searchParams
         mes={mes}
         meses={meses.map((m) => ({ mes: m, nombre: nombreMes(m) }))}
         puedeEscribir={!usuario.modulosSoloLectura.includes(MODULO_COBROS)}
-        lineaInicial={linea}
+        filaInicial={linea ?? cobro}
       />
     </Pagina>
   );

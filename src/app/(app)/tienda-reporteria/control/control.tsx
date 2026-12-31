@@ -14,7 +14,8 @@ import type { ObservacionRep, PedidoRep } from "@/lib/reporteria/tipos";
 import { resolverObservacionRep } from "../actions";
 import { useFichaRep } from "../ficha";
 import { PorAutorizar } from "../por-autorizar";
-import { BotonFiltro, dinero, EnlacePedido, TablaRep } from "../tabla-rep";
+import { BotonFiltro, EnlacePedido, TablaRep } from "../tabla-rep";
+import { ArchivosCargados } from "./archivos-cargados";
 import { SubirArchivos } from "./subir-archivos";
 
 const Titulo = ({ children }: { children: ReactNode }) => <h2 className="m-0 text-sm font-semibold">{children}</h2>;
@@ -32,6 +33,7 @@ export function ControlReporteria(p: {
   pedidos: PedidoRep[];
   permisos: PermisosRep;
   conCostos: boolean;
+  tiendas: string[];
   puedeSubir: boolean;
   /** La hora del servidor, para contar los días. */
   ahora: string;
@@ -60,26 +62,8 @@ export function ControlReporteria(p: {
 
   return (
     <>
-      {p.puedeSubir && <SubirArchivos />}
-      {p.cargas.length > 0 && (
-        <TablaRep
-          clave="reporteria-cargas"
-          etiqueta="Archivos cargados"
-          filas={p.cargas}
-          llave={(c) => c.id}
-          vacio="Sin archivos."
-          extra={<Titulo>Archivos cargados</Titulo>}
-          columnas={[
-            { id: "tipo", titulo: "Archivo", valor: (c) => (c.tipo === "prefactura" ? "Prefactura" : "Informe de pagos") },
-            { id: "nombre", titulo: "Nombre", valor: (c) => c.archivo },
-            { id: "filas", titulo: "Filas", valor: (c) => c.filas, derecha: true },
-            { id: "nuevas", titulo: "Guardadas", valor: (c) => c.nuevas, derecha: true },
-            { id: "total", titulo: "Total", valor: (c) => c.total, celda: (c) => dinero(c.total), derecha: true },
-            { id: "quien", titulo: "Lo subió", valor: (c) => c.quien },
-            { id: "cuando", titulo: "Cuándo", valor: (c) => momento(c.cuando) },
-          ]}
-        />
-      )}
+      {p.puedeSubir && <SubirArchivos tiendas={p.tiendas} />}
+      {p.cargas.length > 0 && <ArchivosCargados cargas={p.cargas} />}
 
       <PorAutorizar autorizaciones={p.autorizaciones} puede={p.permisos.autorizar} pedido={pedido} />
 

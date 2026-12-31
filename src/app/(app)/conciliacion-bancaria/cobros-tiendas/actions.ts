@@ -2,6 +2,7 @@
 
 import { registrarAuditoria } from "@/lib/auditoria";
 import type { UsuarioActual } from "@/lib/auth";
+import { mezclaDeTiendas, observacionEscrita } from "@/lib/conciliacion/cobros-vista";
 import { COBROS_DESDE, centavos, pedidosEscritos, plata, repartosEnEfectivo, tiendasDeCuenta, TIPOS_INGRESO, type CuentaCobros, type PedidoCobrado, type RepartoEnEfectivo, type Resultado } from "@/lib/conciliacion/cobros-tiendas";
 import { MODULO_COBROS, tiendasYCuentas } from "@/lib/conciliacion/cobros-tiendas-contexto";
 import { agregarPedidos, AVISO_AJENA, cruzarCobros, debe, descubrirComprobantes, elegirDeudora, guardarConciliada, guardarOtroIngreso, guardarReporte, leerEfectivo, sinAlmohadilla, SIN_MIGRACION_COBROS, yaSeUso, type Quien, type TiendaCobros } from "@/lib/conciliacion/cobros-tiendas-datos";
@@ -54,6 +55,7 @@ const falla = (e: unknown, alterna: string): Falla => {
 };
 const motivoDe = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
 const FALTA_MOTIVO = "Escribe el motivo.";
+const FALTA_OBSERVACION = "Escribe en la observación por qué son esos pedidos.";
 
 /** La línea del banco, si es de una cuenta de las tiendas y se trabaja aquí. */
 async function lineaDe(c: Contexto, id: unknown) {
@@ -215,16 +217,40 @@ export interface PedidoPorConfirmar {
 }
 const ESTADO_PEDIDO: Record<string, string> = { pendiente: "Sin salir", en_transito: "En camino", entregada: "Entregado", devuelta: "Devuelto", cancelada: "Cancelado" };
 
+/** A qué se le ponen los pedidos: una línea del banco o una transacción de Yappy o MiPOS. */
+export type DestinoCobro = { linea: string } | { cobro: string };
+const NO_COBRO = "No se encontró la transacción.";
+
+async function transaccionDe(c: Contexto, id: unknown) {
+  if (!UUID.test(String(id))) return null;
+  const { data } = await c.supabase.from("conc_fuentes_cobro").select("id, fuente, monto_bruto, linea_id, referencia").eq("id", String(id)).in("fuente", ["yappy", "mipos"]).maybeSingle();
+  return data ? { id: data.id as string, de: data.fuente === "yappy" ? "Yappy" : "MiPOS", monto: Number(data.monto_bruto), lineaId: data.linea_id as string | null, referencia: (data.referencia as string | null) ?? "" } : null;
+}
+
+/** Lo que entró y si todavía se le pueden poner pedidos. En la liquidación de MiPOS caen las tres tiendas; en lo demás, Nuvo va aparte. */
+async function destinoDe(c: Contexto, d: DestinoCobro): Promise<Falla | { monto: number; separaNuvo: boolean }> {
+  if (d && "linea" in d) {
+    const l = await lineaDe(c, d.linea);
+    return !l ? { error: NO_ESTA } : l.hecha ? { error: YA_HECHA } : { monto: l.monto, separaNuvo: l.cuenta.clave !== "mipos" };
+  }
+  const x = await transaccionDe(c, d?.cobro);
+  if (!x) return { error: NO_COBRO };
+  if (!x.lineaId) return { error: "El depósito de ese día todavía no está conciliado: carga primero el banco y cruza." };
+  const { data: ya } = await c.supabase.from("cob_pedidos").select("numero").eq("cobro_id", x.id).limit(1);
+  return ya?.length ? { error: `Esa transacción ya es del pedido #${ya[0].numero}: desconcíliala primero.` } : { monto: x.monto, separaNuvo: true };
+}
+
 /** Los pedidos escritos, con su cliente, su monto y su estado, para mirarlos antes de conciliar a mano (30 dic 2026, pedido de María José). No cambia nada. */
-export async function revisarPedidosCobro(lineaId: string, pedidos: string): Promise<Falla | { pedidos: PedidoPorConfirmar[]; suma: number; diferencia: number }> {
+export async function revisarPedidosCobro(destino: DestinoCobro, pedidos: string): Promise<Falla | { pedidos: PedidoPorConfirmar[]; suma: number; diferencia: number }> {
   const c = await entrar();
   if ("error" in c) return c;
   try {
-    const l = await lineaDe(c, lineaId);
-    if (!l) return { error: NO_ESTA };
-    if (l.hecha) return { error: YA_HECHA };
+    const l = await destinoDe(c, destino);
+    if ("error" in l) return l;
     const os = await pedidosDeTexto(c, String(pedidos ?? "").slice(0, 2000));
     if ("error" in os) return os;
+    const mezcla = l.separaNuvo ? mezclaDeTiendas(os.map((o) => o.tienda)) : null;
+    if (mezcla) return { error: mezcla };
     const [{ data: clientes }, { data: estados }] = await Promise.all([
       c.supabase.from("ven_ordenes_clientes").select("orden_id, nombre").in("orden_id", os.map((o) => o.id)),
       c.supabase.from("ven_ordenes").select("id, estado_entrega").in("id", os.map((o) => o.id)),
@@ -265,13 +291,15 @@ export async function conciliarCobroAMano(lineaId: string, pedidos: string, moti
   const c = await entrar();
   if ("error" in c) return c;
   const m = motivoDe(motivo);
-  if (!m) return { error: FALTA_MOTIVO };
+  if (!observacionEscrita(m)) return { error: FALTA_OBSERVACION };
   try {
     const l = await lineaDe(c, lineaId);
     if (!l) return { error: NO_ESTA };
     if (l.hecha) return { error: YA_HECHA };
     const os = await pedidosDeTexto(c, String(pedidos ?? "").slice(0, 2000));
     if ("error" in os) return os;
+    const mezcla = l.cuenta.clave !== "mipos" ? mezclaDeTiendas(os.map((o) => o.tienda)) : null;
+    if (mezcla) return { error: mezcla };
     const suma = os.reduce((t, o) => t + o.total, 0);
     const diferencia = (centavos(l.monto) - centavos(suma)) / 100;
     if (diferencia && !aceptaDiferencia) return { diferencia };
@@ -383,33 +411,59 @@ export async function elegirDeudoraCobro(lineaId: string, tiendaId: string): Pro
   }
 }
 
-/** Una transacción de Yappy o MiPOS sin pedido: la persona dice cuál es. */
-export async function asignarPedidoCobro(cobroId: string, pedido: string, motivo: string, aceptaDiferencia: boolean): Promise<Falla | { diferencia: number } | { ok: true }> {
+/** Una transacción de Yappy o MiPOS sin pedido: la persona dice de cuál es, o de cuáles si el cliente pagó varios de una vez (30 dic 2026). */
+export async function asignarPedidosCobro(cobroId: string, pedidos: string, motivo: string, aceptaDiferencia: boolean): Promise<Falla | { diferencia: number } | { ok: true }> {
+  const c = await entrar();
+  if ("error" in c) return c;
+  const m = motivoDe(motivo);
+  if (!observacionEscrita(m)) return { error: FALTA_OBSERVACION };
+  try {
+    const libre = await destinoDe(c, { cobro: cobroId });
+    if ("error" in libre) return libre;
+    const x = (await transaccionDe(c, cobroId))!;
+    const l = await lineaDe(c, x.lineaId);
+    if (!l) return { error: NO_ESTA };
+    const os = await pedidosDeTexto(c, String(pedidos ?? "").slice(0, 2000));
+    if ("error" in os) return os;
+    const mezcla = mezclaDeTiendas(os.map((o) => o.tienda));
+    if (mezcla) return { error: mezcla };
+    const diferencia = (centavos(x.monto) - os.reduce((t, o) => t + centavos(o.total), 0)) / 100;
+    if (diferencia && !aceptaDiferencia) return { diferencia };
+    // Un cobro que paga varios pedidos los paga completos: con otra suma, alguno no está pagado.
+    if (diferencia && os.length > 1) return { error: `Los pedidos suman ${plata(x.monto - diferencia)} y entró ${plata(x.monto)}. Con varios pedidos, la suma tiene que dar lo que entró.` };
+    // Cada pedido se acredita por lo suyo; con uno solo, por lo que entró.
+    const cobrados: PedidoCobrado[] = os.map((o) => ({ ordenId: o.id, numero: o.numero, tienda: o.tienda, esperado: o.total, cobrado: os.length === 1 ? x.monto : o.total, cobroId: x.id, comprobanteId: null }));
+    const quedo = await agregarPedidos(c.supabase, l.id, l.cuenta.clave, cobrados, c.tiendas, c.quien, m);
+    if (!quedo) return { error: "El depósito de esa transacción ya no está conciliado. Actualiza la página." };
+    await auditar("asignar_pedido_cobro", l.id, `${x.de} ${x.referencia} de ${plata(x.monto)} a ${os.map((o) => `#${o.numero}`).join(", ")}${diferencia ? `, diferencia ${plata(diferencia)}` : ""}: ${m}`);
+    return { ok: true };
+  } catch (e) {
+    return falla(e, "No se pudo asignar el pedido.");
+  }
+}
+
+/** Deshace una sola transacción: sus pedidos vuelven a «no acreditado» y el resto de su depósito sigue igual. */
+export async function desconciliarTransaccionCobro(cobroId: string, motivo: string): Promise<Falla | { pedidos: number; pagados: string[] }> {
   const c = await entrar();
   if ("error" in c) return c;
   const m = motivoDe(motivo);
   if (!m) return { error: FALTA_MOTIVO };
-  if (!UUID.test(String(cobroId))) return { error: "Transacción no válida." };
   try {
-    const { data: x } = await c.supabase.from("conc_fuentes_cobro").select("id, fuente, monto_bruto, linea_id, referencia").eq("id", cobroId).in("fuente", ["yappy", "mipos"]).maybeSingle();
-    if (!x) return { error: "No se encontró la transacción." };
-    if (!x.linea_id) return { error: "El depósito de ese día todavía no está conciliado: carga primero el banco y cruza." };
-    const l = await lineaDe(c, x.linea_id);
+    // Antes de tocar Shopify: sin la migración no habría cómo terminar.
+    const { error } = await c.supabase.from("conc_fuentes_cobro").select("no_cruzar").limit(1);
+    if (error) return { error: "Falta correr la migración 1264 en Supabase." };
+    const x = await transaccionDe(c, cobroId);
+    if (!x) return { error: NO_COBRO };
+    const l = x.lineaId ? await lineaDe(c, x.lineaId) : null;
     if (!l) return { error: NO_ESTA };
-    const { data: ya } = await c.supabase.from("cob_pedidos").select("numero").eq("cobro_id", cobroId).limit(1);
-    if (ya?.length) return { error: `Esa transacción ya es del pedido #${ya[0].numero}.` };
-    const os = await pedidosDeTexto(c, String(pedido ?? "").slice(0, 200));
-    if ("error" in os) return os;
-    if (os.length > 1) return { error: "Escribe un solo pedido." };
-    const monto = Number(x.monto_bruto);
-    const diferencia = (centavos(monto) - centavos(os[0].total)) / 100;
-    if (diferencia && !aceptaDiferencia) return { diferencia };
-    const quedo = await agregarPedidos(c.supabase, l.id, l.cuenta.clave, [{ ordenId: os[0].id, numero: os[0].numero, tienda: os[0].tienda, esperado: os[0].total, cobrado: monto, cobroId, comprobanteId: null }], c.tiendas, c.quien, m);
-    if (!quedo) return { error: "El depósito de esa transacción ya no está conciliado. Actualiza la página." };
-    await auditar("asignar_pedido_cobro", l.id, `${x.fuente === "yappy" ? "Yappy" : "MiPOS"} ${x.referencia ?? ""} de ${plata(monto)} al pedido #${os[0].numero}: ${m}`);
-    return { ok: true };
+    const { data: suyos } = await c.supabase.from("cob_pedidos").select("orden_id").eq("cobro_id", x.id).limit(1);
+    if (!suyos?.length) return { error: "Esa transacción no tiene pedidos." };
+    const r = await deshacerLinea(c.supabase, c.tiendas, l.id, m, c.quien, { id: x.id, cuenta: l.cuenta.clave });
+    if ("error" in r) return r;
+    await auditar("desconciliar_cobro", l.id, `${x.de} ${x.referencia} de ${plata(x.monto)}, ${r.pedidos} ${r.pedidos === 1 ? "pedido vuelve" : "pedidos vuelven"} a «no acreditado»: ${m}`);
+    return r;
   } catch (e) {
-    return falla(e, "No se pudo asignar el pedido.");
+    return falla(e, "No se pudo desconciliar.");
   }
 }
 

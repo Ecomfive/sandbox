@@ -5,6 +5,7 @@
 
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
+import { enlaceDeConciliado } from "@/lib/conciliacion/conciliado-con";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -408,7 +409,7 @@ function Contenido({ p, permisos, conCostos }: { p: PedidoRep; permisos: Permiso
             <span className="text-muted-foreground">Conciliado con </span>
             {[conciliado.metodo && NOMBRE_METODO[conciliado.metodo as Metodo], conciliado.banco, diaCorto(conciliado.fecha), conciliado.a].filter(Boolean).join(" · ")}
             {veCobros && (
-              <Link href={`/conciliacion-bancaria/cobros-tiendas?linea=${conciliado.lineaId}`} className={`ml-2 rounded font-medium text-primario underline-offset-2 hover:underline ${anilloFoco}`}>
+              <Link href={enlaceDeConciliado(conciliado)} className={`ml-2 rounded font-medium text-primario underline-offset-2 hover:underline ${anilloFoco}`}>
                 Ver la entrada del banco
               </Link>
             )}

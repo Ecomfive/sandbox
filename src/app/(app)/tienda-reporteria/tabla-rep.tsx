@@ -36,7 +36,7 @@ function tipoDeColumna(valores: CeldaCsv[]): "texto" | "entero" | "dinero" | "fe
 }
 
 /** La tabla de las pestañas de la Reportería: paginada, con «Descargar» lo que se ve. */
-export function TablaRep<T>({ clave, etiqueta, filas, columnas, llave, vacio, extra }: { clave: string; etiqueta: string; filas: T[]; columnas: ColumnaRep<T>[]; llave: (f: T) => string; vacio: string; extra?: ReactNode }) {
+export function TablaRep<T>({ clave, etiqueta, filas, columnas, llave, vacio, extra, alAbrir }: { clave: string; etiqueta: string; filas: T[]; columnas: ColumnaRep<T>[]; llave: (f: T) => string; vacio: string; extra?: ReactNode; /** Pulsar la fila la abre; un botón, un enlace o un campo de adentro hace lo suyo. */ alAbrir?: (f: T) => void }) {
   const [pedida, setPedida] = useState(1);
   const [elegidas] = useFilasPorPagina();
   const pagina = calcularPagina(filas.length, tamanoDePagina(elegidas, 50), pedida);
@@ -88,7 +88,11 @@ export function TablaRep<T>({ clave, etiqueta, filas, columnas, llave, vacio, ex
             </thead>
             <tbody>
               {visibles.map((f) => (
-                <tr key={llave(f)} className="border-b border-border/60 align-top last:border-0 hover:bg-muted/40">
+                <tr
+                  key={llave(f)}
+                  onClick={alAbrir ? (e) => !(e.target as HTMLElement).closest("a, button, input, select, label") && !window.getSelection()?.toString() && alAbrir(f) : undefined}
+                  className={`border-b border-border/60 align-top last:border-0 hover:bg-muted/40 ${alAbrir ? "cursor-pointer" : ""}`}
+                >
                   {columnas.map((c) => (
                     <td key={c.id} className={`${claseCeldaColumna} ${c.derecha ? "text-right tabular-nums" : ""}`}>
                       {c.celda ? c.celda(f) : (c.valor(f) ?? "—")}

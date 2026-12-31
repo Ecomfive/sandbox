@@ -25,6 +25,9 @@ const ETIQUETA_FORMATO: Record<FormatoHoja, string> = {
   servientrega: "Guías Servientrega",
 };
 
+/** Los reportes no son de una cuenta del banco: cada cobro se ve en Cobros de tiendas con este nombre en «Cuenta». */
+const REPORTE_DE: Partial<Record<FormatoHoja, string>> = { yappy: "Yappy", mipos: "MiPOS", servientrega: "Servientrega" };
+
 type Paso =
   | { tipo: "elegir" }
   | { tipo: "leyendo" }
@@ -247,7 +250,7 @@ export function ImportarConciliacion({ cuentas: iniciales, puedeCrearCuenta = fa
                               </select>
                             </span>
                           ) : (
-                            <span className="text-muted-foreground">—</span>
+                            <span>{REPORTE_DE[h.formato] ?? "—"}</span>
                           )}
                         </td>
                       </tr>
@@ -300,8 +303,8 @@ export function ImportarConciliacion({ cuentas: iniciales, puedeCrearCuenta = fa
             <Link href="/conciliacion-bancaria" className={`rounded-md bg-foreground px-3 py-1.5 font-medium text-background ${anilloFoco}`}>
               Ver la conciliación
             </Link>
-            <Link href="/conciliacion-bancaria/cobros" className={`rounded-md border border-border px-3 py-1.5 ${anilloFoco}`}>
-              Ver cobros
+            <Link href="/conciliacion-bancaria/cobros-tiendas" className={`rounded-md border border-border px-3 py-1.5 ${anilloFoco}`}>
+              Cobros de tiendas
             </Link>
           </div>
         </section>

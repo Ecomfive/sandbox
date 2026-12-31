@@ -27,6 +27,8 @@ const nextConfig: NextConfig = {
     // Gestión de tienda (17 nov 2026): los módulos sueltos pasaron a ser pestañas de Pedidos, Envíos Delivery y Tiendas Shopify. Las direcciones
     // viejas (favoritos, avisos «Para ti» ya guardados, enlaces copiados) siguen llevando a su pestaña.
     const movidas: [string, string][] = [
+      // Los cobros de Yappy, MiPOS y Servientrega se ven y se concilian en Cobros de tiendas (30 dic 2026).
+      ["/conciliacion-bancaria/cobros", "/conciliacion-bancaria/cobros-tiendas"],
       ["/tienda-logistica", "/tienda-pedidos/logistica"],
       ["/tienda-confirmacion", "/tienda-pedidos/confirmacion"],
       ["/tienda-cuanto-hay", "/tienda-pedidos/cuanto-hay"],

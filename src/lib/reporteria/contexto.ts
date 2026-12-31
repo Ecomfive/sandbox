@@ -12,7 +12,7 @@ import { esMesImportado, mesElegido, mesesDeReporteria, tiendasDeReporteria } fr
 
 /** Seguimiento y control: ve todo y edita a mano. */
 export const MODULO_REPORTERIA = "tienda-reporteria";
-/** Quien concilia: solo Cobros y acreditación. */
+/** Quien concilia: Cobros y acreditación y, en Cargas y control, el informe de pagos de Servientrega (30 dic 2026). */
 export const MODULO_ACREDITAR = "tienda-reporteria-acreditar";
 
 /** Los únicos que autorizan cambiar un pedido cerrado (23 dic 2026, María José: ella, Maryelis Torres, Gabriela y Carmen Delgado). Ser administrador no alcanza. */
@@ -41,13 +41,17 @@ export interface ContextoRep {
   mes: string;
   importado: boolean;
   hoy: string;
+  /** Entró por el permiso de conciliar, sin el de la Reportería completa. */
+  soloConcilia: boolean;
   /** Con tiendas limitadas, o con «Costos y márgenes» oculto en sus permisos, no se muestran. */
   conCostos: boolean;
+  /** Ve todas las tiendas: los informes de Servientrega traen los pagos de las tres. */
+  veTodas: boolean;
 }
 
-export async function contextoReporteria(sp: Record<string, string | string[] | undefined>, pestana: "cobros" | "otra" = "otra"): Promise<ContextoRep> {
+export async function contextoReporteria(sp: Record<string, string | string[] | undefined>, pestana: "cobros" | "control" | "otra" = "otra"): Promise<ContextoRep> {
   let usuario: UsuarioActual;
-  if (pestana === "cobros") {
+  if (pestana !== "otra") {
     const u = await getUsuarioActual();
     usuario = u?.modulos.includes(MODULO_ACREDITAR) ? u : await requireModulo(MODULO_REPORTERIA);
   } else usuario = await requirePanel("/tienda-reporteria", MODULO_REPORTERIA);
@@ -69,6 +73,8 @@ export async function contextoReporteria(sp: Record<string, string | string[] | 
     mes,
     importado: esMesImportado(mes),
     hoy,
+    soloConcilia: !usuario.modulos.includes(MODULO_REPORTERIA),
+    veTodas: permitidas === null,
     conCostos: permitidas === null && veCostosDeTienda(usuario),
   };
 }

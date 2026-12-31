@@ -17,6 +17,7 @@ import {
   validarOrden,
 } from "@/lib/conciliacion/guardar";
 import type { CobroLeido, FormatoHoja, LineaLeida, OrdenLeida } from "@/lib/conciliacion/leer-excel";
+import { guardarReporte } from "@/lib/conciliacion/cobros-tiendas-datos";
 import { leerRespuestaExtracto, MODELO_EXTRACTO, pedidoExtracto, type ExtractoPdf } from "@/lib/conciliacion/extracto-pdf";
 import { BUCKET_COMPROBANTES, tipoComprobante } from "@/lib/finanzas/comprobantes-servidor";
 
@@ -43,7 +44,10 @@ export async function importarCobros(filas: unknown[]): Promise<Lote<object>> {
     await requireModuloEscritura(MODULO);
     const v = validarTodos<CobroLeido>(filas, validarCobro);
     if (!v) return { error: "Lote inválido." };
-    await guardarCobros(createServiceClient(), v.buenos);
+    // Yappy y MiPOS con su hora, su tarjeta y lo que escribió el cliente, como en Cobros de tiendas; Servientrega, sin su informe, espera a que se suba allá.
+    const supabase = createServiceClient();
+    await guardarReporte(supabase, v.buenos.filter((c) => c.fuente !== "servientrega"), null);
+    await guardarCobros(supabase, v.buenos.filter((c) => c.fuente === "servientrega"));
     return { guardados: v.buenos.length, rechazados: v.rechazados };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "No se pudo guardar el lote de cobros." };

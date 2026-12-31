@@ -98,6 +98,9 @@ export async function acreditadosAMano(supabase: SupabaseClient, tiendas: readon
       error: null,
       pagado: false,
       propuesto: false,
+      por: null,
+      motivo: null,
+      comprobanteId: null,
       fechaBanco: o.acreditado_en ? String(o.acreditado_en).slice(0, 10) : null,
     }));
 }

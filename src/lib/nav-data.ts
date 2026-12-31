@@ -301,7 +301,6 @@ export const PESTANAS_CON_MODULO: Record<string, { href: string; modulo: string 
     { href: "/conciliacion-bancaria", modulo: "conciliacion-bancaria" },
     { href: "/conciliacion-bancaria/cobros-tiendas", modulo: "cobros-tiendas" },
     { href: "/conciliacion-bancaria/resumen-ingresos", modulo: "cobros-tiendas" },
-    { href: "/conciliacion-bancaria/cobros", modulo: "conciliacion-bancaria" },
     { href: "/conciliacion-bancaria/importar", modulo: "conciliacion-bancaria" },
   ],
   // Facturas del equipo (16 dic 2026): la bandeja de revisión es solo de quien revisa (María José).
@@ -355,6 +354,7 @@ export const PESTANAS_CON_MODULO: Record<string, { href: string; modulo: string 
     { href: "/tienda-reporteria/costos", modulo: "tienda-reporteria" },
     { href: "/tienda-reporteria/control", modulo: "tienda-reporteria" },
     { href: "/tienda-reporteria/cobros", modulo: "tienda-reporteria-acreditar" },
+    { href: "/tienda-reporteria/control", modulo: "tienda-reporteria-acreditar" },
   ],
   "/tienda-tiendas": [
     { href: "/tienda-tiendas", modulo: "tienda-tiendas" },

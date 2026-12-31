@@ -603,7 +603,7 @@ export async function recalcularCuentaMes(supabase: SupabaseClient, cuentaId: st
   const toleranciaCent = await leerToleranciaCent(supabase);
   const pagosCompra = [...pagosDeCompras, ...pagosDeFinanciamientos];
   // Lo que entra a las cuentas de las tiendas se cruza en «Cobros de tiendas», con su comprobante y nunca por monto (26 dic 2026): aquí esas líneas solo se
-  // proponen contra el libro, los retiros y las tarjetas.
+  // proponen contra un retiro de Dropi; contra el libro tampoco, que también era por monto (30 dic 2026, pedido de María José).
   const { data: todasLasCuentas } = await supabase.from("fin_cuentas").select("id, nombre");
   const deTiendas = cuentasDeCobros((todasLasCuentas ?? []) as { id: string; nombre: string }[]).some((c) => c.id === cuentaId);
   const enCobros = (l: LineaEmp) => deTiendas && l.monto > 0 && l.fecha >= COBROS_DESDE;
@@ -611,7 +611,7 @@ export async function recalcularCuentaMes(supabase: SupabaseClient, cuentaId: st
   const r = emparejar(lineas.filter((l) => !enCobros(l)), { movimientos, cobros, ordenes, semanas, retiros, pagosCompra, lineasPar }, { toleranciaCent }, fuera);
   const cobrosTiendas = lineas.filter(enCobros);
   if (cobrosTiendas.length) {
-    const otro = emparejar(cobrosTiendas, { movimientos, cobros: [], ordenes: [], semanas: [], retiros, pagosCompra: [], lineasPar }, { toleranciaCent }, fuera);
+    const otro = emparejar(cobrosTiendas, { movimientos: [], cobros: [], ordenes: [], semanas: [], retiros, pagosCompra: [], lineasPar: [] }, { toleranciaCent }, fuera);
     r.elegidas.push(...otro.elegidas);
     for (const [k, v] of otro.alternativas) r.alternativas.set(k, v);
   }

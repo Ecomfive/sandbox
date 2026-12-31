@@ -216,7 +216,7 @@ export function posicionCaja(d: DatosPosicion): Posicion {
     const detalle = det(billeteras);
     if (d.yappyPorLiquidar && d.yappyPorLiquidar.monto > 0) detalle.push({ etiqueta: "Yappy por liquidar", monto: d.yappyPorLiquidar.monto, fecha: d.yappyPorLiquidar.fecha });
     const fecha = masVieja(detalle.map((x) => x.fecha));
-    partidas.push({ clave: "yappy", etiqueta: "Yappy", monto: r2(suma(detalle.map((x) => x.monto))), fecha, antiguedad: ant(fecha), detalle, href: "/conciliacion-bancaria/cobros" });
+    partidas.push({ clave: "yappy", etiqueta: "Yappy", monto: r2(suma(detalle.map((x) => x.monto))), fecha, antiguedad: ant(fecha), detalle, href: "/conciliacion-bancaria/cobros-tiendas" });
   }
   if (wallets.length) {
     const detalle = det(wallets);

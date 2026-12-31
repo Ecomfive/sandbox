@@ -2,29 +2,29 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { Paginacion } from "@/components/tabla/paginacion";
-import { useFilasPorPagina } from "@/components/tabla/usar-filas-por-pagina";
+import { useMemo, useState, useTransition } from "react";
 import { BarraAvance } from "@/components/ui/barra-avance";
 import { Button } from "@/components/ui/button";
-import { EstadoVacio } from "@/components/ui/estado-vacio";
 import { anilloFoco, fieldClassSm } from "@/components/ui/field";
-import { NOMBRE_METODO, plata, type CuentaCobros, type Metodo } from "@/lib/conciliacion/cobros-tiendas";
+import { Ventana } from "@/components/ui/ventana";
+import { plata, type CuentaCobros } from "@/lib/conciliacion/cobros-tiendas";
+import { NOMBRE_CUENTA as CUENTA, coincide, filaDeLinea, filaDeTransaccion, type FilaCobro } from "@/lib/conciliacion/cobros-vista";
 import type { AdelantadoVista } from "@/lib/conciliacion/adelantados";
-import type { DatosCobros, LineaVista, PedidoVista } from "@/lib/conciliacion/cobros-tiendas-datos";
-import { tamanoDePagina } from "@/lib/tabla/filas-por-pagina";
-import { calcularPagina } from "@/lib/tabla/paginacion";
+import type { DatosCobros, PedidoVista } from "@/lib/conciliacion/cobros-tiendas-datos";
 import { reintentarAcreditarCobros } from "./actions";
-import { DetalleLinea } from "./detalle-linea";
 import { Adelantados } from "./adelantados";
-import { ComprobantesSueltos, PorMarcarPagado, Transacciones } from "./bandejas";
-import { claseBoton, EstadoLinea } from "./piezas";
+import { ComprobantesSueltos, PorMarcarPagado } from "./bandejas";
+import { DetalleLinea } from "./detalle-linea";
+import { DetalleTransaccion } from "./detalle-transaccion";
+import { Filtros, type Bandeja } from "./filtros";
+import { claseBoton } from "./piezas";
 import { SubirArchivos } from "./subir-archivos";
+import { TablaCobros } from "./tabla-cobros";
 import { useCruce } from "./usar-cruce";
 
-type Bandeja = "todas" | "conciliado" | "por_revisar" | "adelantados" | "transacciones" | "pagado" | "pendientes";
 const FUENTE: Record<string, string> = { yappy: "Yappy", mipos: "MiPOS", servientrega: "Servientrega" };
 const dia = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+const suma = (fs: FilaCobro[]) => fs.reduce((t, f) => t + f.monto, 0);
 
 export interface PendienteTienda {
   tienda: { id: string; nombre: string };
@@ -32,58 +32,50 @@ export interface PendienteTienda {
   monto: number;
 }
 
-export function CobrosTiendas({ datos, pendientes, adelantados, aMano, abrirAdelantados, cuentas, tiendas, mes, meses, puedeEscribir, lineaInicial }: { datos: DatosCobros; pendientes: PendienteTienda[]; adelantados: AdelantadoVista[]; aMano: (PedidoVista & { fechaBanco: string | null })[]; abrirAdelantados: boolean; cuentas: CuentaCobros[]; tiendas: { id: string; nombre: string }[]; mes: string; meses: { mes: string; nombre: string }[]; puedeEscribir: boolean; lineaInicial: string | null }) {
+export function CobrosTiendas({ datos, pendientes, adelantados, aMano, abrirAdelantados, cuentas, tiendas, mes, meses, puedeEscribir, filaInicial }: { datos: DatosCobros; pendientes: PendienteTienda[]; adelantados: AdelantadoVista[]; aMano: (PedidoVista & { fechaBanco: string | null })[]; abrirAdelantados: boolean; cuentas: CuentaCobros[]; tiendas: { id: string; nombre: string }[]; mes: string; meses: { mes: string; nombre: string }[]; puedeEscribir: boolean; filaInicial: string | null }) {
+  // Yappy y MiPOS se eligen en Cuenta como un banco más (30 dic 2026, pedido de María José).
   const [cuenta, setCuenta] = useState("");
   const [fecha, setFecha] = useState("");
-  const [bandeja, setBandeja] = useState<Bandeja>(abrirAdelantados ? "adelantados" : "todas");
-  const [abierta, setAbierta] = useState<string | null>(lineaInicial);
-  const [pedida, setPedida] = useState(1);
+  const [texto, setTexto] = useState("");
+  const [bandeja, setBandeja] = useState<Bandeja>(abrirAdelantados ? "adelantados" : "por_revisar");
+  const [abierta, setAbierta] = useState<{ id: string; mano: boolean } | null>(filaInicial ? { id: filaInicial, mano: false } : null);
   const [subiendo, setSubiendo] = useState(false);
   const [cargando, iniciar] = useTransition();
-  const [porPagina] = useFilasPorPagina();
-  const detalle = useRef<HTMLDivElement>(null);
   const router = useRouter();
   const cruce = useCruce();
 
-  const delFiltro = useMemo(() => datos.lineas.filter((l) => (!cuenta || l.cuentaId === cuenta) && (!fecha || l.fecha === fecha)), [datos.lineas, cuenta, fecha]);
-  const revisa = (l: LineaVista) => l.estado === "por_revisar" || l.estado === "sin_cruzar";
-  const deBandeja = (b: Bandeja) => (b === "conciliado" ? delFiltro.filter((l) => !revisa(l)) : b === "por_revisar" ? delFiltro.filter(revisa) : delFiltro);
-  const visibles = deBandeja(bandeja);
-  const linea = abierta ? (datos.lineas.find((l) => l.id === abierta) ?? null) : null;
-  const pagina = calcularPagina(visibles.length, tamanoDePagina(porPagina, 50), pedida);
+  const opciones = useMemo(() => [...cuentas.map((c) => ({ id: c.id, nombre: CUENTA[c.clave] })), { id: "yappy", nombre: "Yappy" }, { id: "mipos", nombre: "MiPOS" }], [cuentas]);
+  const comprobanteDe = useMemo(() => new Map(datos.comprobantes.map((c) => [c.id, c])), [datos.comprobantes]);
+  const todas = useMemo(() => {
+    const nombre = new Map(opciones.map((o) => [o.id, o.nombre]));
+    const origen = new Map(datos.comprobantes.map((c) => [c.id, c.origen]));
+    return [...datos.lineas.map((l) => filaDeLinea(l, nombre.get(l.cuentaId) ?? "")), ...datos.transacciones.map((t) => filaDeTransaccion(t, origen))].sort((a, b) => b.fecha.localeCompare(a.fecha) || (b.hora ?? "").localeCompare(a.hora ?? ""));
+  }, [datos, opciones]);
+  const filas = useMemo(() => todas.filter((f) => (!cuenta || f.cuenta === cuenta) && (!fecha || f.fecha === fecha)), [todas, cuenta, fecha]);
+  const encontradas = useMemo(() => filas.filter((f) => coincide(f, texto)), [filas, texto]);
+  const deBandeja = (fs: FilaCobro[]) => (bandeja === "conciliado" ? fs.filter((f) => f.estado !== "por_revisar") : bandeja === "por_revisar" ? fs.filter((f) => f.estado === "por_revisar") : fs);
+  const visibles = deBandeja(encontradas);
+  const fila = abierta ? (todas.find((f) => f.id === abierta.id) ?? null) : null;
 
-  const transacciones = datos.transacciones.filter((t) => !fecha || t.fecha === fecha);
-  const reales = delFiltro.flatMap((l) => l.pedidos.filter((p) => !p.propuesto).map((p) => ({ ...p, lineaId: l.id, fechaBanco: l.fecha })));
+  // El depósito de Yappy trae los mismos pedidos que sus transacciones: cada pedido cuenta una vez.
+  const reales = [...new Map(filas.flatMap((f) => f.pedidos.map((p) => [p.ordenId, { ...p, fechaBanco: f.fecha as string | null }] as const))).values()];
   // Los acreditados a mano no tienen línea del banco ni dependen del mes: se marcan «Pagado» en la misma bandeja.
   const sinPagar = [...reales.filter((p) => p.acreditado && !p.pagado), ...(cuenta || fecha ? [] : aMano)];
   const conFalla = reales.filter((p): p is typeof p & { error: string } => !!p.error);
   const sinAcreditar = datos.lineas.flatMap((l) => l.pedidos.filter((p) => !p.propuesto && !p.acreditado && !p.error)).length;
-  const pendientesN = pendientes.reduce((t, p) => t + p.pedidos, 0);
-  const suma = (ls: LineaVista[]) => ls.reduce((t, l) => t + l.monto, 0);
-
-  // En una pantalla angosta el detalle queda arriba de la lista: se lleva la vista hasta él.
-  const primera = useRef(true);
-  useEffect(() => {
-    if (primera.current) {
-      primera.current = false;
-      if (!lineaInicial) return;
-    }
-    if (abierta && window.innerWidth < 1280) detalle.current?.scrollIntoView({ block: "start" });
-  }, [abierta, lineaInicial]);
-
-  const bandejas: { id: Bandeja; texto: string; n: number }[] = [
-    { id: "todas", texto: "Todas", n: delFiltro.length },
-    { id: "conciliado", texto: "Conciliado", n: deBandeja("conciliado").length },
-    { id: "por_revisar", texto: "Por revisar", n: deBandeja("por_revisar").length },
-    { id: "adelantados", texto: "Por adelantado, en espera", n: adelantados.length },
-    { id: "transacciones", texto: "Transacciones Yappy y MiPOS", n: transacciones.length },
-    { id: "pagado", texto: "Por marcar «Pagado»", n: sinPagar.length },
-    { id: "pendientes", texto: "Pendientes de cobro", n: pendientesN },
-  ];
+  const porRevisar = filas.filter((f) => f.estado === "por_revisar").length;
+  const cuantas: Record<Bandeja, number> = {
+    adelantados: adelantados.length,
+    por_revisar: porRevisar,
+    pendientes: pendientes.reduce((t, p) => t + p.pedidos, 0),
+    pagado: sinPagar.length,
+    conciliado: filas.length - porRevisar,
+    todas: filas.length,
+  };
   const conLista = bandeja === "todas" || bandeja === "conciliado" || bandeja === "por_revisar";
-  const elegir = (b: Bandeja) => {
-    setBandeja(b);
-    setPedida(1);
+  const acreditar = () => {
+    setAbierta(null);
+    void cruce.correr(true);
   };
 
   return (
@@ -104,14 +96,11 @@ export function CobrosTiendas({ datos, pendientes, adelantados, aMano, abrirAdel
             Cuenta
             <select
               value={cuenta}
-              onChange={(e) => {
-                setCuenta(e.target.value);
-                setPedida(1);
-              }}
+              onChange={(e) => setCuenta(e.target.value)}
               className={`min-h-10 ${fieldClassSm}`}
             >
               <option value="">Todas</option>
-              {cuentas.map((c) => (
+              {opciones.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.nombre}
                 </option>
@@ -125,10 +114,7 @@ export function CobrosTiendas({ datos, pendientes, adelantados, aMano, abrirAdel
               value={fecha}
               min={`${mes}-01`}
               max={`${mes}-31`}
-              onChange={(e) => {
-                setFecha(e.target.value);
-                setPedida(1);
-              }}
+              onChange={(e) => setFecha(e.target.value)}
               className={`min-h-10 ${fieldClassSm}`}
             />
           </label>
@@ -170,104 +156,91 @@ export function CobrosTiendas({ datos, pendientes, adelantados, aMano, abrirAdel
         ))}
 
       <dl className="m-0 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-3 xl:grid-cols-6">
-        {cuentas
+        {opciones
           .filter((c) => !cuenta || c.id === cuenta)
           .map((c) => {
-            const suyas = delFiltro.filter((l) => l.cuentaId === c.id);
-            const faltan = suyas.filter(revisa);
+            const suyas = filas.filter((f) => f.cuenta === c.id);
+            const faltan = suyas.filter((f) => f.estado === "por_revisar");
             return (
               <div key={c.id} className="flex flex-col bg-card px-4 py-3">
                 <dt className="truncate text-xs text-muted-foreground">{c.nombre}</dt>
                 <dd className="m-0 text-lg font-semibold tabular-nums">{plata(suma(suyas))}</dd>
-                <dd className="m-0 text-xs text-muted-foreground">
-                  {!suyas.length ? "Sin entradas" : faltan.length ? `${plata(suma(faltan))} por revisar` : "Todo conciliado"}
-                </dd>
+                <dd className="m-0 text-xs text-muted-foreground">{!suyas.length ? "Sin entradas" : faltan.length ? `${plata(suma(faltan))} por revisar` : "Todo conciliado"}</dd>
               </div>
             );
           })}
-        {datos.archivos.map((a) => (
-          <div key={a.fuente} className="flex flex-col bg-card px-4 py-3">
-            <dt className="truncate text-xs text-muted-foreground">{FUENTE[a.fuente] ?? a.fuente}</dt>
-            <dd className="m-0 text-lg font-semibold tabular-nums">{plata(a.monto)}</dd>
-            <dd className="m-0 text-xs text-muted-foreground">
-              {a.cuantos} {a.cuantos === 1 ? "cobro" : "cobros"}, hasta el {dia(a.hasta)}
-            </dd>
-          </div>
-        ))}
+        {!cuenta &&
+          datos.archivos
+            .filter((a) => a.fuente === "servientrega")
+            .map((a) => (
+              <div key={a.fuente} className="flex flex-col bg-card px-4 py-3">
+                <dt className="truncate text-xs text-muted-foreground">{FUENTE[a.fuente]}</dt>
+                <dd className="m-0 text-lg font-semibold tabular-nums">{plata(a.monto)}</dd>
+                <dd className="m-0 text-xs text-muted-foreground">
+                  {a.cuantos} {a.cuantos === 1 ? "guía" : "guías"}, hasta el {dia(a.hasta)}
+                </dd>
+              </div>
+            ))}
       </dl>
 
-      <div role="group" aria-label="Bandejas" className="flex flex-wrap gap-2">
-        {bandejas.map((b) => (
-          <button
-            key={b.id}
-            type="button"
-            aria-pressed={bandeja === b.id}
-            onClick={() => elegir(b.id)}
-            className={`min-h-10 rounded-md border px-3 text-[13px] font-medium ${bandeja === b.id ? "border-foreground bg-foreground text-background" : "border-border-control bg-card hover:bg-muted"} ${anilloFoco}`}
-          >
-            {b.texto} <span className="tabular-nums opacity-80">{b.n}</span>
-          </button>
-        ))}
-      </div>
+      <Filtros elegida={bandeja} cuantas={cuantas} alElegir={setBandeja} />
 
       {(bandeja === "todas" || bandeja === "por_revisar") && (conFalla.length > 0 || sinAcreditar > 0) && <SinAcreditar fallas={conFalla} faltan={sinAcreditar} puedeEscribir={puedeEscribir} ocupado={!!cruce.avance} alCorrer={() => cruce.correr(true)} />}
 
       {conLista && (
-        <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
-          <section aria-label="Entradas del banco" className="flex min-w-0 flex-col rounded-xl border border-border bg-card">
-            {visibles.length ? (
-              <ul className="m-0 flex list-none flex-col p-0">
-                {visibles.slice(pagina.inicio, pagina.fin).map((l) => (
-                  <li key={l.id} className="border-b border-border/60 last:border-0">
-                    <button type="button" aria-pressed={abierta === l.id} onClick={() => setAbierta(l.id)} className={`grid w-full grid-cols-[3.25rem_minmax(0,1fr)_auto] items-start gap-3 px-4 py-2.5 text-left hover:bg-muted/50 aria-pressed:bg-accent ${anilloFoco}`}>
-                      <span className="pt-0.5 text-sm tabular-nums text-muted-foreground">{dia(l.fecha)}</span>
-                      <span className="flex min-w-0 flex-col gap-0.5">
-                        <span className="truncate text-sm font-medium">{l.descripcion}</span>
-                        <span className="text-xs text-muted-foreground">{resumenDe(l)}</span>
-                      </span>
-                      <span className="flex flex-col items-end gap-1">
-                        <span className="text-sm font-semibold tabular-nums">{plata(l.monto)}</span>
-                        <EstadoLinea estado={l.estado} />
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <EstadoVacio mensaje={datos.lineas.length ? "Nada en esta bandeja." : "Todavía no hay entradas del banco en este mes. Sube los archivos del banco."} />
-            )}
-            <Paginacion pagina={pagina} nombre={{ singular: "entrada", plural: "entradas" }} alIrA={setPedida} />
-          </section>
-          <div ref={detalle} className="order-first scroll-mt-4 xl:sticky xl:top-4 xl:order-none xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto">
-            {linea ? (
-              <DetalleLinea key={`${linea.id}-${linea.estado}`} l={linea} cuenta={cuentas.find((c) => c.id === linea.cuentaId)?.nombre ?? ""} comprobantes={datos.comprobantes.filter((c) => linea.comprobantes.includes(c.id))} tiendas={tiendas} puedeEscribir={puedeEscribir} alAcreditar={() => cruce.correr(true)} />
-            ) : (
-              <div className="hidden rounded-xl border border-border bg-card xl:block">
-                <EstadoVacio mensaje="Elige una entrada para ver su comprobante y sus pedidos." />
-              </div>
-            )}
-          </div>
-        </div>
+        <TablaCobros
+          key={`${bandeja}|${cuenta}|${fecha}`}
+          filas={visibles}
+          comprobantes={comprobanteDe}
+          texto={texto}
+          alBuscar={setTexto}
+          vacio={
+            !todas.length
+              ? "Todavía no hay entradas en este mes. Sube los archivos del banco."
+              : texto.trim()
+                ? encontradas.length
+                  ? `No está en este filtro: en «Todas» hay ${encontradas.length}.`
+                  : "Nada coincide en este mes."
+                : "Nada en este filtro."
+          }
+          puedeEscribir={puedeEscribir}
+          alAbrir={(id, mano) => setAbierta({ id, mano })}
+        />
       )}
       {bandeja === "por_revisar" && <ComprobantesSueltos sinLeer={datos.sinLeer} sinCobro={datos.sinCobro} puedeEscribir={puedeEscribir} />}
       {bandeja === "adelantados" && <Adelantados pedidos={adelantados} puedeEscribir={puedeEscribir} />}
-      {bandeja === "transacciones" && <Transacciones transacciones={transacciones} puedeEscribir={puedeEscribir} alAcreditar={() => cruce.correr(true)} />}
       {bandeja === "pagado" && <PorMarcarPagado pedidos={sinPagar} puedeEscribir={puedeEscribir} />}
       {bandeja === "pendientes" && <Pendientes pendientes={pendientes} mes={mes} />}
 
+      {fila && (
+        <Ventana key={`${fila.id}-${fila.estado}-${abierta?.mano}`} abierto alCerrar={() => setAbierta(null)} titulo={`${fila.de} · ${dia(fila.fecha)}`} lado="derecha" ancho="lg">
+          {fila.linea ? (
+            <DetalleLinea
+              l={fila.linea}
+              cuenta={fila.de}
+              comprobantes={datos.comprobantes.filter((c) => fila.linea!.comprobantes.includes(c.id))}
+              tiendas={tiendas}
+              puedeEscribir={puedeEscribir}
+              abrirMano={abierta?.mano}
+              separaTiendas={cuentas.find((c) => c.id === fila.cuenta)?.clave !== "mipos"}
+              alAcreditar={acreditar}
+            />
+          ) : (
+            <DetalleTransaccion
+              f={fila}
+              comprobantes={datos.comprobantes}
+              tiendas={tiendas}
+              puedeEscribir={puedeEscribir}
+              abrirMano={!!abierta?.mano}
+              alVerDeposito={todas.some((f) => f.id === fila.transaccion!.lineaId) ? () => setAbierta({ id: fila.transaccion!.lineaId!, mano: false }) : null}
+              alAcreditar={acreditar}
+            />
+          )}
+        </Ventana>
+      )}
       {subiendo && <SubirArchivos cuentas={cuentas} tiendas={tiendas.map((t) => t.nombre)} abierto alCerrar={() => setSubiendo(false)} alTerminar={() => cruce.correr()} />}
     </>
   );
-}
-
-function resumenDe(l: LineaVista): string {
-  if (l.tipoIngreso) return `${l.tipoIngreso}${l.tienda ? ` de ${l.tienda}` : ""}`;
-  if (l.estado === "conciliado") {
-    const ps = l.pedidos;
-    const cuales = ps.length === 1 ? `#${ps[0].numero} ${ps[0].tienda}` : ps.length ? `${ps.length} pedidos${l.tienda ? ` de ${l.tienda}` : ""}` : l.cobros ? "sin pedidos todavía" : "";
-    return [l.metodo ? NOMBRE_METODO[l.metodo as Metodo] : l.motivo, cuales].filter(Boolean).join(", ");
-  }
-  return l.motivo;
 }
 
 /** Los pedidos de líneas ya conciliadas que Shopify no dejó acreditar, y los que siguen en la cola. */

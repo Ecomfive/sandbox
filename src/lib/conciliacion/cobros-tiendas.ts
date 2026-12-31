@@ -152,6 +152,8 @@ export interface Entrada {
   pedidos: Pedido[];
   /** Las transacciones de Yappy y MiPOS cuyo depósito ya se concilió antes y que siguen sin pedido: se miran otra vez en cada pasada. */
   sinPedido?: { lineaId: string; cobros: CobroInforme[] }[];
+  /** Transacciones que alguien desconcilió: solo una persona les pone su pedido. */
+  aMano?: ReadonlySet<string>;
 }
 
 // ── Lo que sale ──────────────────────────────────────────────────────────────
@@ -399,6 +401,7 @@ export function cruzar(e: Entrada): Cruce {
   function transacciones(cobros: CobroInforme[]): PedidoCobrado[] {
     const pedidos: PedidoCobrado[] = [];
     for (const c of cobros) {
+      if (e.aMano?.has(c.id)) continue;
       const suyos = e.comprobantes.filter((x) => {
         const l = x.lectura;
         if (!l) return false;

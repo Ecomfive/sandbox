@@ -10,6 +10,9 @@ import { pasoPedidoAtc } from "@/app/(app)/tienda-pedidos/gestion-actions";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { getUsuarioActual, type UsuarioActual } from "@/lib/auth";
 import { diaEnPanama } from "@/lib/dia-panama";
+import { COBROS_DESDE } from "@/lib/conciliacion/cobros-tiendas";
+import { conciliadoCon, type ConciliadoCon } from "@/lib/conciliacion/conciliado-con";
+import { guardarReporte } from "@/lib/conciliacion/cobros-tiendas-datos";
 import { guardarCobros, validarCobro } from "@/lib/conciliacion/guardar";
 import { huellaDeServientrega } from "@/lib/conciliacion/leer-excel";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
@@ -62,16 +65,7 @@ export interface DetalleRep {
   observaciones: ObservacionRep[];
   cambios: CambioRep[];
   /** La entrada del banco con la que se concilió, de «Cobros de tiendas». */
-  conciliado: { lineaId: string; fecha: string; banco: string; metodo: string | null; a: string } | null;
-}
-
-/** Sin la migración 1230 no hay nada que mostrar. */
-async function conciliadoCon(supabase: SupabaseClient, ordenId: string): Promise<DetalleRep["conciliado"]> {
-  const { data } = await supabase.from("cob_pedidos").select("linea_id, conc_lineas!linea_id(fecha, referencia, descripcion, fin_cuentas(nombre), cob_lineas(metodo))").eq("orden_id", ordenId).maybeSingle();
-  const uno = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? (v[0] ?? null) : (v ?? null));
-  const l = uno(data?.conc_lineas as unknown as { fecha: string; referencia: string | null; descripcion: string | null; fin_cuentas: { nombre: string } | { nombre: string }[] | null; cob_lineas: { metodo: string | null } | { metodo: string | null }[] | null } | null);
-  if (!data || !l) return null;
-  return { lineaId: data.linea_id as string, fecha: String(l.fecha).slice(0, 10), banco: uno(l.fin_cuentas)?.nombre ?? "Banco", metodo: uno(l.cob_lineas)?.metodo ?? null, a: l.referencia ?? l.descripcion ?? "" };
+  conciliado: ConciliadoCon | null;
 }
 
 /** Igual que las páginas: todas las tiendas y sin «Costos y márgenes» oculto. */
@@ -343,10 +337,11 @@ export async function guardarPrefacturaRep(cargaId: string | null, archivo: unkn
   return { cargaId: id, nuevas };
 }
 
-/** El informe de pagos de Servientrega: los mismos cobros que usa la Conciliación bancaria. */
-export async function guardarPagosServientregaRep(archivo: unknown, cobros: unknown[]): Promise<{ error: string } | { guardados: number }> {
+/** El informe de pagos de Servientrega: los mismos cobros que usa Cobros de tiendas, con su informe para unirlos con el banco. Lo sube también quien concilia (30 dic 2026). */
+export async function guardarPagosServientregaRep(archivo: unknown, cobros: unknown[], informe: { numero: string | null; fecha: string } | null = null): Promise<{ error: string } | { guardados: number; repetidas: number }> {
   const usuario = await getUsuarioActual();
-  if (!usuario || !permisosRep(usuario).editar) return { error: SIN_PERMISO };
+  const puede = usuario ? permisosRep(usuario) : null;
+  if (!usuario || !puede || !(puede.editar || puede.acreditar)) return { error: SIN_PERMISO };
   if ((await cargarTiendasPermitidas()) !== null) return { error: "Lo sube quien ve todas las tiendas." };
   if (!Array.isArray(cobros) || !cobros.length || cobros.length > 1000) return { error: "Archivo no válido." };
   // La huella se calcula aquí, con la guía: la que manda el navegador podría ser la de otro cobro (28 dic 2026).
@@ -354,7 +349,9 @@ export async function guardarPagosServientregaRep(archivo: unknown, cobros: unkn
   if (!buenos.length) return { error: "El archivo no trae pagos de Servientrega." };
   const supabase = createServiceClient();
   try {
-    const guardados = await guardarCobros(supabase, buenos, { soloLibres: true });
+    // Los de antes de diciembre no se cruzan con el banco: se guardan como siempre, sin informe.
+    const suyo = informe && /^\d{4}-\d{2}-\d{2}$/.test(String(informe.fecha)) && informe.fecha >= COBROS_DESDE ? { numero: informe.numero ? limpio(informe.numero, 40) || null : null, fecha: String(informe.fecha) } : null;
+    const { guardados, repetidas } = suyo ? await guardarReporte(supabase, buenos, suyo) : { guardados: await guardarCobros(supabase, buenos, { soloLibres: true }), repetidas: 0 };
     await supabase.from("rep_cargas").insert({
       tipo: "pagos",
       archivo: limpio(archivo, 200) || "Informe de pagos",
@@ -365,7 +362,7 @@ export async function guardarPagosServientregaRep(archivo: unknown, cobros: unkn
       subido_por_nombre: nombreDe(usuario),
     });
     revalidatePath("/tienda-reporteria", "layout");
-    return { guardados };
+    return { guardados, repetidas };
   } catch {
     return { error: "No se pudo guardar el informe." };
   }

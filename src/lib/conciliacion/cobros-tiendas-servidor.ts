@@ -16,8 +16,8 @@ import type { PagoDePedido } from "@/lib/tienda/pago-anticipado";
 import { mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { appDeTienda, type AppTienda } from "@/lib/tienda/shopify-app";
 import { acreditadosAMano } from "./adelantados";
-import { COBROS_DESDE } from "./cobros-tiendas";
-import { anotar, debe, porTrozos, sinAlmohadilla, soltarLinea, trozos, type Quien, type TiendaCobros } from "./cobros-tiendas-datos";
+import { COBROS_DESDE, type ClaveCuenta } from "./cobros-tiendas";
+import { anotar, debe, porTrozos, sinAlmohadilla, soltarCobro, soltarLinea, trozos, type Quien, type TiendaCobros } from "./cobros-tiendas-datos";
 import { INSTRUCCIONES_COMPROBANTE, leerLectura } from "./lectura-comprobante";
 
 const MAX_ARCHIVO = 15 * 1024 * 1024;
@@ -233,17 +233,18 @@ export async function pagarEnShopify(supabase: SupabaseClient, tiendas: readonly
 
 /**
  * Deshace una línea: sus pedidos vuelven a «no acreditado» y sus cobros quedan libres. Shopify va primero y pedido por pedido; la línea se suelta al final y de una
- * vez, solo si todos volvieron. Si se corta, se repite y sigue donde quedó.
+ * vez, solo si todos volvieron. Si se corta, se repite y sigue donde quedó. Con `transaccion`, solo los pedidos de esa transacción de Yappy o MiPOS.
  */
-export async function deshacerLinea(supabase: SupabaseClient, tiendas: readonly TiendaCobros[], lineaId: string, motivo: string, quien: Quien): Promise<{ error: string } | { pedidos: number; pagados: string[] }> {
-  const filas = await porTrozos<Fila>([lineaId], (t) => supabase.from("cob_pedidos").select("orden_id, numero, unidad_id, acreditado_en, acreditando_en, pagado_en, ven_ordenes!orden_id(acreditado_en, estado_pago, cierre_mes, pago_anticipado_en)").in("linea_id", t).order("orden_id"));
+export async function deshacerLinea(supabase: SupabaseClient, tiendas: readonly TiendaCobros[], lineaId: string, motivo: string, quien: Quien, transaccion: { id: string; cuenta: ClaveCuenta } | null = null): Promise<{ error: string } | { pedidos: number; pagados: string[] }> {
+  const todos = await porTrozos<Fila>([lineaId], (t) => supabase.from("cob_pedidos").select("orden_id, cobro_id, numero, unidad_id, acreditado_en, acreditando_en, pagado_en, ven_ordenes!orden_id(acreditado_en, estado_pago, cierre_mes, pago_anticipado_en)").in("linea_id", t).order("orden_id"));
+  const filas = transaccion ? todos.filter((p) => p.cobro_id === transaccion.id) : todos;
   const ordenDe = (p: Fila) => uno(p.ven_ordenes as Fila | Fila[]);
   const cerrados = filas.filter((p) => ordenDe(p)?.cierre_mes);
   if (cerrados.length) return { error: `${cerrados.slice(0, 5).map((p) => `#${p.numero}`).join(", ")} ya ${cerrados.length === 1 ? "está" : "están"} en el cierre del mes: no se puede desconciliar.` };
   const apps = await appsDe(supabase, tiendas);
   const fallas: string[] = [];
   // Mientras se deshace, ninguno se vuelve a acreditar: queda con este error hasta que la línea se suelte.
-  await debe(supabase.from("cob_pedidos").update({ acreditado_error: "Se está desconciliando: termina de desconciliar la línea" }).eq("linea_id", lineaId));
+  await debe(supabase.from("cob_pedidos").update({ acreditado_error: "Se está desconciliando: termina de desconciliar la línea" }).eq("linea_id", lineaId).in("orden_id", filas.map((p) => String(p.orden_id))));
   // Se empezó a acreditar aunque no haya quedado la fecha: pudo cambiar en Shopify justo antes de cortarse.
   for (const tanda of trozos(filas.filter((p) => p.acreditado_en || p.acreditando_en), 5))
     await Promise.all(
@@ -271,7 +272,9 @@ export async function deshacerLinea(supabase: SupabaseClient, tiendas: readonly 
   // Mientras quede un pedido acreditado con esta línea, la línea sigue conciliada: se vuelve a intentar.
   if (fallas.length) return { error: `Shopify no dejó devolver ${fallas.slice(0, 8).join(", ")}. La línea sigue conciliada: vuelve a intentarlo.` };
   const pagados = filas.filter((p) => p.pagado_en || /^paid$/i.test(String(ordenDe(p)?.estado_pago ?? ""))).map((p) => `#${sinAlmohadilla(p.numero)}`);
-  await soltarLinea(supabase, lineaId, `Desconciliada por ${quien.nombre}: ${motivo}`, pagados, quien);
+  const porque = `Desconciliada por ${quien.nombre}: ${motivo}`;
+  if (transaccion) await soltarCobro(supabase, transaccion.id, transaccion.cuenta, tiendas, porque, pagados, quien);
+  else await soltarLinea(supabase, lineaId, porque, pagados, quien);
   return { pedidos: filas.length, pagados };
 }
 
