@@ -22,7 +22,7 @@ import { etiquetaEntrega } from "@/lib/tienda/entregas-monday";
 const PAGO_ENTREGA: Record<string, string> = { efectivo: "Efectivo", yappy: "Yappy", transferencia: "Transferencia", tarjeta: "Tarjeta", otro: "Otro" };
 import { FichaPedido } from "./ficha-pedido";
 import { pendientesPorPedido } from "@/lib/tienda/chat-tienda";
-import { BotonSinResponder, CasillaLeidos, ChatSinPedido, LogoWhatsapp, MarcarWhatsappLista, useFilasSinResponder, usePendientesWhatsapp } from "./whatsapp-pendientes";
+import { BotonSinResponder, CasillaLeidos, ChatSinPedido, LogoWhatsapp, MarcaSalidaPendiente, MarcarWhatsappLista, useFilasSinResponder, usePendientesWhatsapp } from "./whatsapp-pendientes";
 import type { ProgramadosDeTiendas } from "@/lib/tienda/programados-datos";
 import { ProgramadosLista } from "./programados-lista";
 import type { FilaServientrega } from "@/lib/tienda/en-servientrega";
@@ -112,7 +112,7 @@ export const COLUMNAS: ColumnaTabla<PedidoFila, Contexto>[] = [
       const n = c.whatsapp?.[p.id] ?? 0;
       return (
         <span className="flex max-w-[8.5rem] items-center gap-1.5" title={p.cliente ?? undefined}>
-          {(p.pedidosCliente != null || n > 0 || !!p.chat) && <LogoWhatsapp pedido={p} n={n} />}
+          {p.pedidosCliente != null || n > 0 || !!p.chat ? <LogoWhatsapp pedido={p} n={n} /> : <MarcaSalidaPendiente pedido={p} />}
           <span className={`truncate ${n > 0 ? "ml-1 font-semibold" : ""}`}>{p.cliente ?? "—"}</span>
           {p.porCita && (
             <span className="shrink-0 text-[11px] text-primario" title="Este chat es de otro número: el cliente nombró este pedido en la conversación">
