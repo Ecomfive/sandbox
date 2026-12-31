@@ -75,13 +75,10 @@ begin
   execute format('alter table public.notificaciones_usuario add constraint notificaciones_usuario_tipo_check check (tipo = any (%L::text[])) not valid', valores);
 end $$;
 
--- 4. El permiso para ver Control: los roles que administran Usuarios y roles, y María José. Quien solo concilia no lo recibe.
-insert into permisos_rol (rol_id, modulo, solo_lectura)
-select b.rol_id, 'bancos-control', false from permisos_rol b
-where b.modulo = 'usuarios' and not b.solo_lectura and not exists (select 1 from permisos_rol p where p.rol_id = b.rol_id and p.modulo = 'bancos-control');
+-- 4. El permiso para ver Control: solo María José y Hernán (decisión de Hernán, 30 dic 2026). Va por persona: ningún rol lo recibe.
 insert into permisos_persona (perfil_id, modulo, nivel)
 select p.id, 'bancos-control', 'edicion' from perfiles p
-where p.activo and lower(btrim(p.nombre)) in ('maría josé aponte', 'maria jose aponte', 'maría jose aponte', 'maria josé aponte')
+where p.activo and lower(btrim(p.nombre)) in ('maría josé aponte', 'maria jose aponte', 'maría jose aponte', 'maria josé aponte', 'hernán betancourt', 'hernan betancourt')
   and not exists (select 1 from permisos_persona x where x.perfil_id = p.id and x.modulo = 'bancos-control');
 
 -- 5. El aviso arranca con María José; se cambia en la pantalla.
@@ -92,7 +89,7 @@ having count(*) > 0 and not exists (select 1 from fin_config where clave = 'conc
 
 notify pgrst, 'reload schema';
 
--- Revisión: las cuatro primeras deben decir «sí»; después, quién quedó con Control.
+-- Revisión: las cuatro primeras deben decir «sí»; después, quién quedó con Control (solo dos personas).
 select 'buzón' as que, case when to_regclass('public.conc_buzon') is not null then 'sí' else 'NO' end as quedo
 union all select 'archivos del correo', case when to_regclass('public.conc_correo_archivos') is not null then 'sí' else 'NO' end
 union all select 'almacén privado', case when exists (select 1 from storage.buckets where id = 'conc-correo' and not public) then 'sí' else 'NO' end

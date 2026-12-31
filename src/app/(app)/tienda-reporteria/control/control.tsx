@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useMomento } from "@/components/ui/fecha-hora";
 import { useToast } from "@/components/ui/toast";
-import { RESPONSABLES, type Responsable } from "@/lib/reporteria/cobros";
+import { RESPONSABLES, type ArchivosQueSube, type Responsable } from "@/lib/reporteria/cobros";
 import type { PermisosRep } from "@/lib/reporteria/contexto";
 import type { AutorizacionRep, CambioRep, CargaRep, LecturaFuente } from "@/lib/reporteria/datos";
 import { nombreDeCampo } from "@/lib/reporteria/editables";
@@ -34,7 +34,8 @@ export function ControlReporteria(p: {
   permisos: PermisosRep;
   conCostos: boolean;
   tiendas: string[];
-  puedeSubir: boolean;
+  /** Los dos archivos, solo el informe de pagos (quien concilia) o ninguno. */
+  sube: ArchivosQueSube;
   /** La hora del servidor, para contar los días. */
   ahora: string;
 }) {
@@ -62,7 +63,7 @@ export function ControlReporteria(p: {
 
   return (
     <>
-      {p.puedeSubir && <SubirArchivos tiendas={p.tiendas} />}
+      {p.sube && <SubirArchivos tiendas={p.tiendas} soloPagos={p.sube === "pagos"} />}
       {p.cargas.length > 0 && <ArchivosCargados cargas={p.cargas} />}
 
       <PorAutorizar autorizaciones={p.autorizaciones} puede={p.permisos.autorizar} pedido={pedido} />
