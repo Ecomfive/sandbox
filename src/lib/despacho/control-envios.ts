@@ -10,6 +10,7 @@
 
 import { formaNormal, nombreRepartidor, sumarDias } from "./panel-repartidor";
 import { repartirEnCentavos } from "./entrega-parcial";
+import { tituloFicha } from "./fichas-cuenta";
 
 /** El jueves en que empieza la semana de pago de un día (AAAA-MM-DD). */
 export function inicioSemanaPago(dia: string): string {
@@ -113,6 +114,22 @@ export interface Ajuste {
   tipo: "propina" | "ajuste";
   monto: number;
   motivo: string;
+  /** La tienda que lo paga, «OFERFY» (31 dic 2026, pedido de María José): suma dentro de ella. Los de antes no la tienen y salen aparte. */
+  tienda?: string;
+}
+
+/** Lo que suma o resta de más una tienda: ya va dentro de `porTienda` (o de ClickSi). */
+export interface ExtraTienda {
+  propinas: number;
+  ajustes: number;
+}
+
+/** Lo de una ficha de un delivery que lleva varias (Deimibel: Ciudad y Zona 5): el pago es uno solo, esto es su detalle. Sin los ajustes de la semana. */
+export interface FichaControl extends Pick<ResumenDelivery, "asignados" | "entregados" | "compartidas" | "fueraRuta" | "cambios" | "retiros" | "fallidos" | "porTienda" | "extras" | "clicksi" | "dias" | "lineas"> {
+  courier: string;
+  titulo: string;
+  /** Todo lo de la ficha: Oceans + ClickSi. */
+  total: number;
 }
 
 export interface DeliveryControl {
@@ -166,8 +183,14 @@ export interface ResumenDelivery {
   fallidosLista: FallidoRevision[];
   pospuestos: number;
   enRuta: number;
-  /** Lo que paga Oceans por tienda (sin ClickSi). */
+  /** Lo que paga Oceans por tienda (sin ClickSi), con las propinas y los ajustes de cada una adentro (31 dic 2026; en lo mandado antes, aparte). */
   porTienda: Record<string, number>;
+  /** De eso, las propinas y los ajustes de cada tienda (ClickSi incluida). Sin este campo, el detalle es de antes del 31 dic 2026. */
+  extras?: Record<string, ExtraTienda>;
+  /** Las propinas y los ajustes que no dicen su tienda: van aparte, y los paga Oceans. */
+  sinTienda?: number;
+  /** Con dos fichas o más en la semana, el detalle de cada una. */
+  fichas?: FichaControl[];
   clicksi: number;
   /** Todas las propinas de Oceans: las de Envíos Delivery («$2 PROPINA») + las que anota Yiletsi. */
   propinas: number;
@@ -184,6 +207,16 @@ export interface ResumenDelivery {
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Las propinas y los ajustes que van aparte de las tiendas: los que no dicen la suya, o todos en lo mandado antes del 31 dic 2026. */
+export const sinTiendaDe = (r: Pick<ResumenDelivery, "propinas" | "ajustes" | "extras" | "sinTienda">): number => (r.extras ? (r.sinTienda ?? 0) : r2(r.propinas + r.ajustes));
+
+/** «incluye $2.00 de propinas y −$12.00 de ajustes»; vacío si la tienda no tiene nada de más. */
+export function textoExtras(e: ExtraTienda | undefined): string {
+  const m = (n: number) => `${n < 0 ? "−" : ""}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const partes = [e?.propinas ? `${m(e.propinas)} de propinas` : "", e?.ajustes ? `${m(e.ajustes)} de ajustes` : ""].filter(Boolean);
+  return partes.length ? `incluye ${partes.join(" y ")}` : "";
+}
 
 /** Si el pedido fue fuera de ruta: la etiqueta FUERA DE RUTA o el comentario («Fuera de ruta brisas norte»). */
 export function esFueraDeRuta(f: Pick<FilaEnvio, "turno" | "comentario">): boolean {
@@ -253,7 +286,7 @@ const tiendaClave = (t: string | null | undefined) => (t ?? "").trim().toUpperCa
 export function resumenSemana(filas: FilaEnvio[], deliverys: DeliveryControl[], ajustesDe: (id: string) => Ajuste[] = () => []): ResumenDelivery[] {
   const deQuien = new Map<string, DeliveryControl>();
   for (const d of deliverys) for (const c of d.couriers) deQuien.set(nombreRepartidor(c), d);
-  type Trabajo = ResumenDelivery & { _dias: Map<string, DiaControl>; _cuenta: Record<Concepto, number>; _monto: Record<Concepto, number>; _propinasOceans: number };
+  type Trabajo = ResumenDelivery & { _dias: Map<string, DiaControl>; _cuenta: Record<Concepto, number>; _monto: Record<Concepto, number>; _extras: Map<string, ExtraTienda>; _filas: Map<string, FilaEnvio[]> };
   const res = new Map<string, Trabajo>();
   const nuevo = (d: DeliveryControl | undefined, courier: string): Trabajo => {
     const limpio = courier.replace(/\s+/g, " ").trim();
@@ -290,7 +323,8 @@ export function resumenSemana(filas: FilaEnvio[], deliverys: DeliveryControl[], 
       _dias: new Map(),
       _cuenta: cero(),
       _monto: cero(),
-      _propinasOceans: 0,
+      _extras: new Map(),
+      _filas: new Map(),
     };
   };
   // Los deliverys registrados salen aunque no tengan pedidos en la semana (para anotarles propinas o ajustes).
@@ -305,6 +339,7 @@ export function resumenSemana(filas: FilaEnvio[], deliverys: DeliveryControl[], 
       r = nuevo(d, f.courier ?? clave);
       res.set(k, r);
     }
+    r._filas.set(clave, [...(r._filas.get(clave) ?? []), f]);
     const e = (f.estado ?? "").trim().toUpperCase();
     const dia = r._dias.get(f.dia) ?? { dia: f.dia, asignados: 0, entregados: 0, compartidas: 0, fueraRuta: 0, cambios: 0, fallidos: 0, retiros: 0, propinas: 0, pago: 0 };
     r._dias.set(f.dia, dia);
@@ -338,8 +373,8 @@ export function resumenSemana(filas: FilaEnvio[], deliverys: DeliveryControl[], 
       r.propinasMonday += propina;
       dia.propinas += propina;
       dia.pago += propina;
-      if (esClickSi(f.tienda)) r.clicksi += propina;
-      else r._propinasOceans += propina;
+      sumar(f.tienda, propina);
+      anotarExtra(r._extras, tiendaClave(f.tienda), "propinas", propina);
     }
     const c = conceptoDeFila(f);
     if (!c) continue;
@@ -391,20 +426,40 @@ export function resumenSemana(filas: FilaEnvio[], deliverys: DeliveryControl[], 
     sumar(f.tienda, tarifa);
   }
   return [...res.values()]
-    .map(({ _dias, _cuenta, _monto, _propinasOceans, ...r }) => {
-      const extras = r.deliveryId ? ajustesDe(r.deliveryId) : [];
-      const anotadas = extras.filter((a) => a.tipo === "propina").reduce((s, a) => s + (Number(a.monto) || 0), 0);
-      const propinas = r2(anotadas + _propinasOceans);
-      const ajustes = r2(extras.filter((a) => a.tipo !== "propina").reduce((s, a) => s + (Number(a.monto) || 0), 0));
+    .map(({ _dias, _cuenta, _monto, _extras, _filas, ...r }) => {
+      // Cada propina y cada ajuste suma dentro de su tienda (31 dic 2026, pedido de María José); los de antes, sin tienda, van aparte.
+      let sinTienda = 0;
+      let propinas = 0;
+      let ajustes = 0;
+      for (const [t, x] of _extras) if (!esClickSi(t)) propinas += x.propinas;
+      for (const a of r.deliveryId ? ajustesDe(r.deliveryId) : []) {
+        const monto = Number(a.monto) || 0;
+        const clicksi = esClickSi(a.tienda);
+        if (a.tienda) {
+          anotarExtra(_extras, tiendaClave(a.tienda), a.tipo === "propina" ? "propinas" : "ajustes", monto);
+          if (clicksi) r.clicksi += monto;
+          else r.porTienda[tiendaClave(a.tienda)] = (r.porTienda[tiendaClave(a.tienda)] ?? 0) + monto;
+        } else sinTienda += monto;
+        if (clicksi) continue;
+        if (a.tipo === "propina") propinas += monto;
+        else ajustes += monto;
+      }
+      propinas = r2(propinas);
+      ajustes = r2(ajustes);
+      sinTienda = r2(sinTienda);
+      const conFilas = r.couriers.filter((c) => _filas.has(nombreRepartidor(c)));
       const porTienda = Object.fromEntries(Object.entries(r.porTienda).map(([k, v]) => [k, r2(v)]));
       return {
         ...r,
         porTienda,
+        extras: Object.fromEntries([..._extras].map(([t, x]) => [t, { propinas: r2(x.propinas), ajustes: r2(x.ajustes) }])),
+        sinTienda,
+        fichas: conFilas.length > 1 ? conFilas.map((c) => fichaControl(c, r, _filas.get(nombreRepartidor(c))!)) : [],
         clicksi: r2(r.clicksi),
         propinas,
         propinasMonday: r2(r.propinasMonday),
         ajustes,
-        totalOceans: r2(Object.values(porTienda).reduce((s, v) => s + v, 0) + propinas + ajustes),
+        totalOceans: r2(Object.values(porTienda).reduce((s, v) => s + v, 0) + sinTienda),
         dias: [..._dias.values()].map((d) => ({ ...d, propinas: r2(d.propinas), pago: r2(d.pago) })).sort((a, b) => a.dia.localeCompare(b.dia)),
         // Las compartidas y las fuera de ruta salen solo si las hubo (los recibos de antes no las tenían).
         lineas: ORDEN.filter((c) => _cuenta[c] > 0 || (c !== "compartida" && c !== "fuera_ruta")).map((c) => {
@@ -416,9 +471,22 @@ export function resumenSemana(filas: FilaEnvio[], deliverys: DeliveryControl[], 
     .sort((a, b) => Number(a.prueba) - Number(b.prueba) || b.totalOceans + b.clicksi - (a.totalOceans + a.clicksi) || a.nombre.localeCompare(b.nombre));
 }
 
+function anotarExtra(extras: Map<string, ExtraTienda>, tienda: string, que: keyof ExtraTienda, monto: number) {
+  const x = extras.get(tienda) ?? { propinas: 0, ajustes: 0 };
+  x[que] += monto;
+  extras.set(tienda, x);
+}
+
+/** El detalle de una ficha: el mismo cálculo, solo con sus pedidos. */
+function fichaControl(courier: string, d: Pick<ResumenDelivery, "nombre" | "tarifas" | "couriers">, filas: FilaEnvio[]): FichaControl {
+  const [r] = resumenSemana(filas, [{ id: "ficha", nombre: d.nombre, couriers: [courier], tarifas: d.tarifas }]);
+  const { asignados, entregados, compartidas, fueraRuta, cambios, retiros, fallidos, porTienda, extras, clicksi, dias, lineas } = r;
+  return { courier, titulo: tituloFicha(courier, d.couriers), asignados, entregados, compartidas, fueraRuta, cambios, retiros, fallidos, porTienda, extras, clicksi, dias, lineas, total: r2(r.totalOceans + clicksi) };
+}
+
 /** Los totales de la semana, sin el repartidor de prueba. */
 export function totalesSemana(rs: ResumenDelivery[]) {
-  const t = { entregados: 0, compartidas: 0, fueraRuta: 0, cambios: 0, retiros: 0, fallidos: 0, porTienda: {} as Record<string, number>, propinasYAjustes: 0, totalOceans: 0, clicksi: 0 };
+  const t = { entregados: 0, compartidas: 0, fueraRuta: 0, cambios: 0, retiros: 0, fallidos: 0, porTienda: {} as Record<string, number>, sinTienda: 0, totalOceans: 0, clicksi: 0 };
   for (const r of rs) {
     if (r.prueba) continue;
     t.entregados += r.entregados;
@@ -428,29 +496,30 @@ export function totalesSemana(rs: ResumenDelivery[]) {
     t.retiros += r.retiros;
     t.fallidos += r.fallidos;
     for (const [k, v] of Object.entries(r.porTienda)) t.porTienda[k] = r2((t.porTienda[k] ?? 0) + v);
-    t.propinasYAjustes = r2(t.propinasYAjustes + r.propinas + r.ajustes);
+    t.sinTienda = r2(t.sinTienda + sinTiendaDe(r));
     t.totalOceans = r2(t.totalOceans + r.totalOceans);
     t.clicksi = r2(t.clicksi + r.clicksi);
   }
   return t;
 }
 
-/** Una propina o un ajuste escrito por Yiletsi: monto (la propina, positiva; el ajuste con signo: − descuenta) y motivo; null si no sirve. */
-export function leerAjuste(tipo: unknown, monto: unknown, motivo: unknown): Ajuste | null {
+/** Una propina o un ajuste escrito por Yiletsi: monto (la propina, positiva; el ajuste con signo: − descuenta), motivo y su tienda; null si no sirve. */
+export function leerAjuste(tipo: unknown, monto: unknown, motivo: unknown, tienda?: unknown): Ajuste | null {
   const t = tipo === "propina" ? "propina" : tipo === "ajuste" ? "ajuste" : null;
   const n = Number(String(monto ?? "").replace(/[$\s]/g, "").replace(",", "."));
   const m = String(motivo ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
   if (!t || !Number.isFinite(n) || n === 0 || Math.abs(n) > 10_000) return null;
   if (t === "propina" && n < 0) return null;
   if (t === "ajuste" && !m) return null;
-  return { tipo: t, monto: r2(n), motivo: m || "Propina" };
+  const de = typeof tienda === "string" ? tienda.trim().toUpperCase().slice(0, 40) : "";
+  return { tipo: t, monto: r2(n), motivo: m || "Propina", ...(de ? { tienda: de } : {}) };
 }
 
 /** Las propinas y ajustes guardados en la base (jsonb), solo los que sirven. */
 export function ajustesGuardados(v: unknown): Ajuste[] {
   if (!Array.isArray(v)) return [];
   return v
-    .map((a) => (a && typeof a === "object" ? leerAjuste((a as Ajuste).tipo ?? "ajuste", (a as Ajuste).monto, (a as Ajuste).motivo) : null))
+    .map((a) => (a && typeof a === "object" ? leerAjuste((a as Ajuste).tipo ?? "ajuste", (a as Ajuste).monto, (a as Ajuste).motivo, (a as Ajuste).tienda) : null))
     .filter((a): a is Ajuste => a !== null);
 }
 

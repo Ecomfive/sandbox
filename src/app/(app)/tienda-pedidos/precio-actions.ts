@@ -1,5 +1,6 @@
 "use server";
 
+import { quitarAvisoPrecio } from "@/lib/despacho/aviso-precio-servidor";
 import { revalidatePath } from "next/cache";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { getUsuarioActual, requireModuloEscritura } from "@/lib/auth";
@@ -92,6 +93,7 @@ export async function responderPrecio(itemId: string, decision: string, monto?: 
   // El delivery ya marcó el pedido (no esperó): se cierra sin cambiar el monto.
   if (!(!fila.estado || fila.estado === "RECOLECTADO")) {
     await supabase.from("mon_despachos").update({ precio_estado: "no_aprobado", precio_motivo: "El delivery marcó el pedido antes de la respuesta", precio_resuelto_por_nombre: quien, precio_resuelto_en: ahora }).eq("item_id", itemId).eq("precio_estado", "pendiente");
+    await quitarAvisoPrecio(supabase, itemId);
     return { error: "El delivery ya marcó el pedido: se cerró sin cambiar el monto." };
   }
   const r = leerRespuestaPrecio(decision, monto, motivo, { cliente, original });
@@ -112,6 +114,7 @@ export async function responderPrecio(itemId: string, decision: string, monto?: 
     .select("item_id");
   if (error) return { error: "No se pudo guardar. Vuelve a probar." };
   if (!hecho?.length) return { error: "Ese precio ya se respondió." };
+  await quitarAvisoPrecio(supabase, itemId);
   let avisoMonday = "";
   if (nuevoPorCobrar !== null) {
     // El «por cobrar» también en Monday (si no, la lectura de Monday lo devolvería al de antes) y el cobro esperado del pedido (Conciliación).

@@ -10,6 +10,7 @@
 import { revalidatePath } from "next/cache";
 import { requireAlgunModulo, type UsuarioActual } from "@/lib/auth";
 import { registrarAuditoria } from "@/lib/auditoria";
+import { etiquetaLimpia } from "@/lib/despacho/etiquetas";
 import { leerRecibirProducto, respondeNoLoTrajo, textoNoLoTrajo } from "@/lib/despacho/fichas-despacho";
 import { tipoReparto } from "@/lib/despacho/panel-repartidor";
 import { costoDeLineas, costoDePedidos, deliveryDe, descontarAlDelivery, lineasDePedidos, mermaAFinanzas, puedeDescontar } from "@/lib/despacho/perdidas-delivery";
@@ -80,7 +81,7 @@ async function descontarPerdido(supabase: Supabase, fila: Record<string, unknown
       : await costoDePedidos(supabase, ordenesDe(fila));
   } else costo = await costoDePedidos(supabase, ordenesDe(fila));
   if (costo === null) return { error: "Ese producto no tiene costo en Costos de producto: avísale a Finanzas." };
-  const desc = await descontarAlDelivery(supabase, delivery.id, costo, `${que === "cambio" ? "Producto de cambio perdido" : "Paquete perdido"} #${numeroDe(fila)}`);
+  const desc = await descontarAlDelivery(supabase, delivery.id, costo, `${que === "cambio" ? "Producto de cambio perdido" : "Paquete perdido"} #${numeroDe(fila)}`, etiquetaLimpia("tienda", fila.tienda_texto as string | null));
   if ("error" in desc) return desc;
   return { costo, delivery: delivery.nombre, semana: desc.semana };
 }

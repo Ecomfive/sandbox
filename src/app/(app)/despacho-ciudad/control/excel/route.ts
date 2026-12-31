@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import * as XLSX from "xlsx";
 import { getUsuarioActual } from "@/lib/auth";
-import { diaConNombre, inicioSemanaPago, nombreTienda, tiendasDelControl } from "@/lib/despacho/control-envios";
+import { diaConNombre, inicioSemanaPago, nombreTienda, sinTiendaDe, tiendasDelControl } from "@/lib/despacho/control-envios";
 import { cargarControl } from "@/lib/despacho/datos-control";
 import { rangoDespacho } from "@/lib/despacho/datos";
 import { SOLO_TODA_LA_EMPRESA } from "@/lib/finanzas/acceso-tienda";
@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
   const listas = await listasDelEspacio();
   const tiendas = [...new Set([...tiendasDelControl(listas), ...control.resumenes.flatMap((r) => Object.keys(r.porTienda))])];
   const resumen: Celda[][] = [
-    ["Delivery", "Asignados", "Entregados", "Compartidas (pedidos)", "Fuera de ruta", "Cambios y compl.", "Retiros", "Fallidos con evidencia", ...tiendas.map(nombreTienda), "Propinas", "Ajustes", ...(listas.principal ? ["Total Oceans", "ClickSi (aparte)"] : ["Total"]), "Recibo"],
+    ["Delivery", "Asignados", "Entregados", "Compartidas (pedidos)", "Fuera de ruta", "Cambios y compl.", "Retiros", "Fallidos con evidencia", ...tiendas.map(nombreTienda), "Sin tienda (propinas y ajustes)", "De eso, propinas", "De eso, ajustes", ...(listas.principal ? ["Total Oceans", "ClickSi (aparte)"] : ["Total"]), "Recibo"],
     ...control.resumenes.map((r) => {
       const s = r.deliveryId ? control.semanas.get(r.deliveryId) : undefined;
       return [
@@ -39,6 +39,7 @@ export async function GET(req: NextRequest) {
         r.retiros,
         r.fallidos,
         ...tiendas.map((t) => r.porTienda[t] ?? 0),
+        sinTiendaDe(r),
         r.propinas,
         r.ajustes,
         r.totalOceans,
@@ -47,9 +48,10 @@ export async function GET(req: NextRequest) {
       ];
     }),
   ];
-  const dias: Celda[][] = [["Delivery", "Día", "Asignados", "Entregados", "Compartidas (pedidos)", "Fuera de ruta", "Cambios y compl.", "Fallidos", "Retiros", "Propinas", "Pago"]];
+  const dias: Celda[][] = [["Delivery", "Ficha", "Día", "Asignados", "Entregados", "Compartidas (pedidos)", "Fuera de ruta", "Cambios y compl.", "Fallidos", "Retiros", "Propinas", "Pago"]];
   for (const r of control.resumenes)
-    for (const d of r.dias) dias.push([r.nombre, diaConNombre(d.dia), d.asignados, d.entregados, d.compartidas ?? 0, d.fueraRuta ?? 0, d.cambios, d.fallidos, d.retiros, d.propinas ?? 0, d.pago]);
+    for (const [ficha, suyos] of r.fichas?.length ? r.fichas.map((f) => [f.titulo, f.dias] as const) : [["", r.dias] as const])
+      for (const d of suyos) dias.push([r.nombre, ficha, diaConNombre(d.dia), d.asignados, d.entregados, d.compartidas ?? 0, d.fueraRuta ?? 0, d.cambios, d.fallidos, d.retiros, d.propinas ?? 0, d.pago]);
   const wb = XLSX.utils.book_new();
   const h1 = XLSX.utils.aoa_to_sheet(resumen);
   h1["!cols"] = resumen[0].map((_, i) => ({ wch: i === 0 ? 22 : 13 }));

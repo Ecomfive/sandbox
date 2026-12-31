@@ -10,7 +10,7 @@ import { tiendaDeTexto } from "@/lib/wms/reembolso-sin-retiro";
 import type { Tienda } from "@/lib/wms/diferencias";
 import { agregarPadres, cargarCatalogoCostos } from "@/lib/finanzas/cargar-hoja-costos";
 import { costoEn } from "@/lib/finanzas/hoja-costos";
-import { ajustesGuardados, inicioSemanaPago, type Ajuste } from "./control-envios";
+import { ajustesGuardados, esClickSi, inicioSemanaPago, type Ajuste } from "./control-envios";
 import { cargarDeliverys } from "./datos-control";
 import { hoyPanama } from "@/lib/af4/fecha";
 import { nombreRepartidor, sumarDias } from "./panel-repartidor";
@@ -58,16 +58,17 @@ export async function deliveryDe(supabase: SupabaseClient, courier: string | nul
 }
 
 /**
+ * El descuento va dentro de la tienda del pedido (31 dic 2026); el de ClickSi queda sin tienda, porque ClickSi no asume pérdidas y lo descuenta Oceans.
  * Anota el descuento en la semana de pago abierta más próxima (la de hoy; si ya se le mandó, la siguiente). Devuelve el jueves en que empieza esa semana.
  */
-export async function descontarAlDelivery(supabase: SupabaseClient, deliveryId: string, monto: number, motivo: string): Promise<{ semana: string } | { error: string }> {
+export async function descontarAlDelivery(supabase: SupabaseClient, deliveryId: string, monto: number, motivo: string, tienda: string | null = null): Promise<{ semana: string } | { error: string }> {
   if (!(monto > 0)) return { error: "No hay monto que descontar." };
   let jueves = inicioSemanaPago(hoyPanama());
   for (let i = 0; i < 4; i++, jueves = sumarDias(jueves, 7)) {
     const { data, error } = await supabase.from("despacho_semanas").select("id, estado, ajustes").eq("delivery_id", deliveryId).eq("semana", jueves).maybeSingle();
     if (error) return { error: "No se pudo leer su pago semanal." };
     if (data && data.estado !== "abierta") continue;
-    const ajuste: Ajuste = { tipo: "ajuste", monto: -Math.round(monto * 100) / 100, motivo: motivo.slice(0, 200) };
+    const ajuste: Ajuste = { tipo: "ajuste", monto: -Math.round(monto * 100) / 100, motivo: motivo.slice(0, 200), ...(tienda && !esClickSi(tienda) ? { tienda: tienda.trim().toUpperCase() } : {}) };
     const ajustes = [...ajustesGuardados(data?.ajustes), ajuste];
     const r = data
       ? await supabase.from("despacho_semanas").update({ ajustes, actualizado_en: new Date().toISOString() }).eq("id", data.id).eq("estado", "abierta")

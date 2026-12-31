@@ -15,14 +15,19 @@ export interface Urgentes {
   llegadas: number;
   /** Recepciones que se corrigieron (para quien trabaja con esos números; se ven en «Inventario › Recepción › Recibidas»). */
   correcciones: number;
+  /** Un cliente muestra otro precio y el delivery está esperando (se responde arriba en «Pedidos de tienda»). */
+  precios: number;
 }
 
 export type SeccionUrgente = keyof Urgentes;
 
-export const SIN_URGENTES: Urgentes = { pedidos: 0, solicitudes: 0, llegadas: 0, correcciones: 0 };
+export const SIN_URGENTES: Urgentes = { pedidos: 0, solicitudes: 0, llegadas: 0, correcciones: 0, precios: 0 };
+
+/** Así empieza el título del aviso de otro precio (31 dic 2026): lo escribe `src/lib/despacho/aviso-precio-servidor.ts`. */
+export const PREFIJO_PRECIO = "Responde ahora: otro precio";
 
 /** Las direcciones que llevan los avisos de pedidos (la de despacho cambió de nombre el 25 nov 2026: los avisos guardados conservan la vieja). */
-export const HREFS_DE_PEDIDOS: Record<Exclude<SeccionUrgente, "llegadas" | "correcciones">, readonly string[]> = {
+export const HREFS_DE_PEDIDOS: Record<Exclude<SeccionUrgente, "llegadas" | "correcciones" | "precios">, readonly string[]> = {
   pedidos: ["/inventario-pedidos-despacho"],
   solicitudes: ["/inventario-despacho/solicitudes", "/despacho-ciudad/pedir-inventario"],
 };
@@ -33,6 +38,7 @@ export const MENU_DE_SECCION: Record<SeccionUrgente, string> = {
   solicitudes: "/inventario-despacho",
   llegadas: "/llegadas",
   correcciones: "/inventario",
+  precios: "/tienda-pedidos",
 };
 
 export const esSeccionUrgente = (v: unknown): v is SeccionUrgente => typeof v === "string" && Object.prototype.hasOwnProperty.call(MENU_DE_SECCION, v);
@@ -41,6 +47,7 @@ export const esSeccionUrgente = (v: unknown): v is SeccionUrgente => typeof v ==
 export function seccionDeAviso(a: { titulo: string; href: string }): SeccionUrgente | null {
   if (esAvisoDePuerto(a.titulo)) return "llegadas";
   if (esAvisoDeCorreccion(a.titulo)) return "correcciones";
+  if (a.titulo.startsWith(PREFIJO_PRECIO)) return "precios";
   if (HREFS_DE_PEDIDOS.pedidos.includes(a.href)) return "pedidos";
   if (HREFS_DE_PEDIDOS.solicitudes.includes(a.href)) return "solicitudes";
   return null;
@@ -55,7 +62,7 @@ export function contarUrgentes(avisos: readonly { titulo: string; href: string }
   return u;
 }
 
-export const hayUrgentes = (u: Urgentes): boolean => u.pedidos + u.solicitudes + u.llegadas + u.correcciones > 0;
+export const hayUrgentes = (u: Urgentes): boolean => u.pedidos + u.solicitudes + u.llegadas + u.correcciones + u.precios > 0;
 
 /** Cuántos hay en la entrada del menú de esa dirección (0 si esa entrada no se pone en rojo). */
 export function urgentesDeMenu(u: Urgentes, href: string): number {
@@ -66,7 +73,7 @@ export function urgentesDeMenu(u: Urgentes, href: string): number {
 /** Lo que dice un lector de pantalla del botón en rojo: «Hay un pedido nuevo y llegó mercancía a puerto». */
 export function textoDeUrgentes(u: Urgentes): string {
   const pedidos = u.pedidos + u.solicitudes;
-  const partes = [pedidos === 1 ? "hay un aviso de pedido sin ver" : pedidos > 1 ? `hay ${pedidos} avisos de pedidos sin ver` : "", u.llegadas ? "llegó mercancía a puerto" : "", u.correcciones ? "se corrigió lo recibido de un producto" : ""].filter(Boolean);
+  const partes = [u.precios ? "un delivery espera respuesta de un precio" : "", pedidos === 1 ? "hay un aviso de pedido sin ver" : pedidos > 1 ? `hay ${pedidos} avisos de pedidos sin ver` : "", u.llegadas ? "llegó mercancía a puerto" : "", u.correcciones ? "se corrigió lo recibido de un producto" : ""].filter(Boolean);
   if (!partes.length) return "";
   const t = partes.join(" y ");
   return t.charAt(0).toUpperCase() + t.slice(1);

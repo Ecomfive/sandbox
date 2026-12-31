@@ -3,10 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { requireModuloEscritura } from "@/lib/auth";
 import { registrarAuditoria } from "@/lib/auditoria";
-import { esFormaPagoRecibo, esRevisionFallido, fechaPagoDe, finSemanaPago, inicioSemanaPago, leerAjuste, TARIFAS_BASE, type Ajuste } from "@/lib/despacho/control-envios";
+import { esFormaPagoRecibo, esRevisionFallido, fechaPagoDe, finSemanaPago, inicioSemanaPago, leerAjuste, TARIFAS_BASE, tiendasDelControl, type Ajuste } from "@/lib/despacho/control-envios";
 import { cargarControl, cargarDeliverys, COLUMNAS_SEMANA, aSemana } from "@/lib/despacho/datos-control";
 import { nombreRepartidor } from "@/lib/despacho/panel-repartidor";
 import { rangoDespacho } from "@/lib/despacho/datos";
+import { BUCKET_COMPROBANTES_PAGO, MAX_COMPROBANTES_PAGO, rutaComprobantePago, type ComprobantePago } from "@/lib/despacho/comprobantes-pago";
+import { listasDelEspacio } from "@/lib/espacios/listas-servidor";
 import { SOLO_TODA_LA_EMPRESA } from "@/lib/finanzas/acceso-tienda";
 import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitidas";
 import { esUuid } from "@/lib/seguridad/ruta-almacen";
@@ -147,8 +149,8 @@ export async function revisarFallido(itemId: string, decision: string | null, mo
   return { aviso: decision === "aprobado" ? "Fallido aprobado." : decision === "rechazado" ? "Fallido no aprobado." : "Vuelve a «por aprobar»." };
 }
 
-/** Cambia las propinas y ajustes, o la nota, de una semana todavía abierta. */
-async function cambiarSemana(deliveryId: string, jueves: string, cambio: (ajustes: Ajuste[]) => { ajustes?: Ajuste[]; nota?: string | null } | { error: string }): Promise<Resultado> {
+/** Cambia las propinas y ajustes de una semana todavía abierta. */
+async function cambiarSemana(deliveryId: string, jueves: string, cambio: (ajustes: Ajuste[]) => { ajustes: Ajuste[] } | { error: string }): Promise<Resultado> {
   if (!esUuid(deliveryId) || !esJueves(jueves)) return { error: "Semana no válida." };
   const leida = await semanaDe(deliveryId, jueves);
   if ("error" in leida) return { error: leida.error };
@@ -156,7 +158,7 @@ async function cambiarSemana(deliveryId: string, jueves: string, cambio: (ajuste
   const nuevo = cambio(leida.semana?.ajustes ?? []);
   if ("error" in nuevo) return nuevo;
   const supabase = createServiceClient();
-  const fila = { ...(nuevo.ajustes ? { ajustes: nuevo.ajustes } : {}), ...(nuevo.nota !== undefined ? { nota: nuevo.nota } : {}), actualizado_en: new Date().toISOString() };
+  const fila = { ajustes: nuevo.ajustes, actualizado_en: new Date().toISOString() };
   const { error } = leida.semana
     ? await supabase.from("despacho_semanas").update(fila).eq("id", leida.semana.id).eq("estado", "abierta")
     : await supabase.from("despacho_semanas").insert({ delivery_id: deliveryId, semana: jueves, ...fila });
@@ -165,12 +167,15 @@ async function cambiarSemana(deliveryId: string, jueves: string, cambio: (ajuste
   return {};
 }
 
-export async function agregarAjuste(deliveryId: string, jueves: string, tipo: string, monto: string, motivo: string): Promise<Resultado> {
+/** Una propina o un ajuste, siempre con su tienda (31 dic 2026, pedido de María José): suma dentro de ella, y en ClickSi lo paga ClickSi. */
+export async function agregarAjuste(deliveryId: string, jueves: string, tipo: string, monto: string, motivo: string, tienda: string): Promise<Resultado> {
   await exigirEscritura();
-  const a = leerAjuste(tipo, monto, motivo);
+  const a = leerAjuste(tipo, monto, motivo, tienda);
   if (!a) return { error: tipo === "propina" ? "Escribe el monto de la propina." : "Escribe el monto (con − si descuenta) y el motivo." };
+  const listas = await listasDelEspacio();
+  if (!a.tienda || ![...tiendasDelControl(listas), ...(listas.principal ? ["CLICKSI"] : [])].includes(a.tienda)) return { error: "Elige de qué tienda es." };
   const r = await cambiarSemana(deliveryId, jueves, (ajustes) => (ajustes.length >= 30 ? { error: "Esa semana ya tiene muchos ajustes." } : { ajustes: [...ajustes, a] }));
-  if (!r.error) await registrarAuditoria({ accion: "ajuste_delivery", entidad: "despacho_semanas", entidadId: deliveryId, detalle: `${jueves} · ${a.tipo} ${a.monto} · ${a.motivo}` });
+  if (!r.error) await registrarAuditoria({ accion: "ajuste_delivery", entidad: "despacho_semanas", entidadId: deliveryId, detalle: `${jueves} · ${a.tipo} ${a.monto} · ${a.tienda} · ${a.motivo}` });
   return r;
 }
 
@@ -182,7 +187,58 @@ export async function quitarAjuste(deliveryId: string, jueves: string, indice: n
 export async function guardarNota(deliveryId: string, jueves: string, nota: string): Promise<Resultado> {
   await exigirEscritura();
   const texto = String(nota ?? "").trim().slice(0, 1500);
-  return cambiarSemana(deliveryId, jueves, () => ({ nota: texto || null }));
+  return guardarEnSemana(deliveryId, jueves, () => ({ nota: texto || null }));
+}
+
+/**
+ * La nota y los comprobantes del pago se pueden cambiar aunque la semana ya se haya mandado o firmado (31 dic 2026): no van en el recibo ni en el total. El
+ * pago sale después de cerrar la semana, así que es ahí cuando se suben.
+ */
+async function guardarEnSemana(deliveryId: string, jueves: string, cambio: (s: { comprobantes: ComprobantePago[] }) => Record<string, unknown> | { error: string }): Promise<Resultado> {
+  if (!esUuid(deliveryId) || !esJueves(jueves)) return { error: "Semana no válida." };
+  const leida = await semanaDe(deliveryId, jueves);
+  if ("error" in leida) return { error: leida.error };
+  const nuevo = cambio({ comprobantes: leida.semana?.comprobantes ?? [] });
+  if ("error" in nuevo) return { error: String(nuevo.error) };
+  const supabase = createServiceClient();
+  const fila = { ...nuevo, actualizado_en: new Date().toISOString() };
+  const { error } = leida.semana
+    ? await supabase.from("despacho_semanas").update(fila).eq("id", leida.semana.id)
+    : await supabase.from("despacho_semanas").insert({ delivery_id: deliveryId, semana: jueves, ...fila });
+  if (error) return { error: /comprobantes_pago/.test(error.message) ? "Falta correr en Supabase la migración 1267 (comprobantes del pago)." : "No se pudo guardar. Vuelve a probar." };
+  refrescar();
+  return {};
+}
+
+const TIPOS_COMPROBANTE: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic", "application/pdf": "pdf" };
+
+/** El comprobante de lo que se le pagó en la semana: el delivery lo ve en Mis pagos, en esa semana. */
+export async function subirComprobantePago(deliveryId: string, jueves: string, datos: FormData): Promise<Resultado> {
+  const usuario = await exigirEscritura();
+  if (!esUuid(deliveryId) || !esJueves(jueves)) return { error: "Semana no válida." };
+  const archivo = datos.get("archivo");
+  if (!(archivo instanceof File) || !archivo.size) return { error: "Elige la foto o el PDF del comprobante." };
+  const ext = TIPOS_COMPROBANTE[archivo.type];
+  if (!ext) return { error: "Solo fotos (JPG, PNG, WEBP, HEIC) o PDF." };
+  if (archivo.size > 10 * 1024 * 1024) return { error: "El archivo pasa de 10 MB." };
+  const leida = await semanaDe(deliveryId, jueves);
+  if ("error" in leida) return { error: leida.error };
+  if ((leida.semana?.comprobantes.length ?? 0) >= MAX_COMPROBANTES_PAGO) return { error: `Esa semana ya tiene ${MAX_COMPROBANTES_PAGO} comprobantes.` };
+  const ruta = rutaComprobantePago(deliveryId, jueves, crypto.randomUUID(), ext);
+  const { error } = await createServiceClient().storage.from(BUCKET_COMPROBANTES_PAGO).upload(ruta, archivo, { contentType: archivo.type, upsert: false });
+  if (error) return { error: "No se pudo subir el archivo." };
+  const nuevo: ComprobantePago = { ruta, nombre: archivo.name.replace(/\s+/g, " ").trim().slice(0, 120) || "Comprobante", por: usuario.nombre ?? usuario.email ?? "Despacho", en: new Date().toISOString() };
+  const r = await guardarEnSemana(deliveryId, jueves, (s) => ({ comprobantes_pago: [...s.comprobantes, nuevo] }));
+  if (!r.error) await registrarAuditoria({ accion: "comprobante_pago_delivery", entidad: "despacho_semanas", entidadId: deliveryId, detalle: `${jueves} · subió ${nuevo.nombre}` });
+  return r;
+}
+
+/** Quita un comprobante de la lista (el archivo queda guardado en el almacén). */
+export async function quitarComprobantePago(deliveryId: string, jueves: string, ruta: string): Promise<Resultado> {
+  await exigirEscritura();
+  const r = await guardarEnSemana(deliveryId, jueves, (s) => (s.comprobantes.some((c) => c.ruta === ruta) ? { comprobantes_pago: s.comprobantes.filter((c) => c.ruta !== ruta) } : { error: "Ese comprobante ya no está." }));
+  if (!r.error) await registrarAuditoria({ accion: "comprobante_pago_delivery", entidad: "despacho_semanas", entidadId: deliveryId, detalle: `${jueves} · quitó un comprobante` });
+  return r;
 }
 
 /**

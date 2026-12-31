@@ -14,7 +14,7 @@ export function VinculoPagos({ ruta, firma = false, nueva = false, aria, classNa
   const { mostrarToast } = useToast();
   if (soloVista && firma) {
     return (
-      <button type="button" aria-label={aria} onClick={() => mostrarToast("En la demostración no se firma ni se abre el recibo: eso lo hace el delivery.")} className={className}>
+      <button type="button" aria-label={aria} onClick={() => mostrarToast("En la demostración no se firma ni se abren el recibo y los comprobantes: eso lo hace el delivery.")} className={className}>
         {children}
       </button>
     );

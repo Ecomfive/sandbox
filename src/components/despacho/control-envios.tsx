@@ -3,14 +3,16 @@
 import { formatoFecha } from "@/lib/dia-panama";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition, type ReactNode } from "react";
-import { agregarAjuste, anularFirma, enviarSemana, guardarDatosDelivery, guardarNota, quitarAjuste, reabrirSemana, registrarRepartidorNuevo, revisarFallido } from "@/app/(app)/despacho-ciudad/control/actions";
+import { Fragment, useState, useTransition, type ReactNode } from "react";
+import { agregarAjuste, anularFirma, enviarSemana, guardarDatosDelivery, guardarNota, quitarAjuste, quitarComprobantePago, reabrirSemana, registrarRepartidorNuevo, revisarFallido, subirComprobantePago } from "@/app/(app)/despacho-ciudad/control/actions";
 import { detalleFila } from "@/app/(app)/despacho-ciudad/actions";
 import { anilloFoco } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
-import { diaConNombre, diaCorto, FORMAS_PAGO_RECIBO, nombreTienda, textoLinea, type FallidoRevision, type Ajuste, type FormaPagoRecibo, type ResumenDelivery, type totalesSemana } from "@/lib/despacho/control-envios";
+import { diaConNombre, diaCorto, FORMAS_PAGO_RECIBO, nombreTienda, sinTiendaDe, textoExtras, textoLinea, type DiaControl, type FallidoRevision, type Ajuste, type FormaPagoRecibo, type ResumenDelivery, type totalesSemana } from "@/lib/despacho/control-envios";
 import { plata, sumarDias } from "@/lib/despacho/panel-repartidor";
 import { useListasEspacio } from "@/components/espacio-contexto";
+import { comprimirFoto } from "@/lib/imagen/comprimir-foto";
+import { MAX_COMPROBANTES_PAGO, type ComprobantePago } from "@/lib/despacho/comprobantes-pago";
 
 // Envíos Delivery › Control de envíos (25 nov 2026), como las pantallas 2 y 7 del prototipo aprobado: la tabla de la semana por delivery, el selector
 // para trabajar uno por uno (día por día, cómo se calcula, propinas, ajustes, nota y sus datos del recibo) y los recibos firmados del mes.
@@ -20,6 +22,7 @@ export interface FilaControl extends ResumenDelivery {
   estado: "abierta" | "enviada" | "firmada";
   ajustesLista: Ajuste[];
   nota: string;
+  comprobantesPago: ComprobantePago[];
   firmadaEn: string | null;
   anulados: number;
   datos: { nombreCompleto: string; cedula: string; formaPago: FormaPagoRecibo; activo: boolean } | null;
@@ -55,6 +58,8 @@ export function ControlEnvios(p: {
   terminada: boolean;
   filas: FilaControl[];
   tiendas: string[];
+  /** Las tiendas a las que se les puede poner una propina o un ajuste. */
+  tiendasAjuste: string[];
   totales: ReturnType<typeof totalesSemana>;
   elegido: string | null;
   mes: string;
@@ -75,6 +80,8 @@ export function ControlEnvios(p: {
       router.refresh();
     });
   const enCurso = p.jueves === p.actual;
+  // Las propinas y los ajustes van dentro de su tienda; la columna aparte sale solo si queda alguno sin tienda (los de antes del 31 dic 2026).
+  const conSinTienda = p.filas.some((f) => sinTiendaDe(f) !== 0);
   const porMandar = p.filas.filter((f) => f.deliveryId && f.estado === "abierta" && !f.prueba && (f.asignados > 0 || f.ajustesLista.length)).length;
   // Repartidores nuevos (28 dic 2026, pedido de María José): un nombre de Envíos Delivery que no es de ningún delivery registrado sale con aviso arriba.
   const nuevos = p.filas.filter((f) => !f.deliveryId && !f.prueba && f.asignados > 0);
@@ -150,9 +157,11 @@ export function ControlEnvios(p: {
                   {nombreTienda(t)}
                 </th>
               ))}
-              <th scope="col" className="px-2 py-2 font-semibold">
-                Propinas y ajustes
-              </th>
+              {conSinTienda && (
+                <th scope="col" className="px-2 py-2 font-semibold" title="Propinas y ajustes que no dicen de qué tienda son">
+                  Sin tienda
+                </th>
+              )}
               <th scope="col" className="px-2 py-2 font-semibold text-primario">
                 {principal ? "Total Oceans" : "Total"}
               </th>
@@ -196,11 +205,17 @@ export function ControlEnvios(p: {
                   {p.tiendas.map((t) => (
                     <td key={t} className="px-2 py-2">
                       {f.porTienda[t] ? plata(f.porTienda[t]) : "—"}
+                      <DeMas texto={textoExtras(f.extras?.[t])} />
                     </td>
                   ))}
-                  <td className="px-2 py-2">{f.propinas + f.ajustes ? plata(f.propinas + f.ajustes) : "—"}</td>
+                  {conSinTienda && <td className="px-2 py-2">{sinTiendaDe(f) ? plata(sinTiendaDe(f)) : "—"}</td>}
                   <td className="px-2 py-2 font-bold text-primario">{plata(f.totalOceans)}</td>
-                  {principal && <td className="px-2 py-2">{plata(f.clicksi)}</td>}
+                  {principal && (
+                    <td className="px-2 py-2">
+                      {plata(f.clicksi)}
+                      <DeMas texto={textoExtras(f.extras?.CLICKSI)} />
+                    </td>
+                  )}
                   <td className="px-2.5 py-2 text-left">
                     <span className={`${chip} ${clase}`}>{texto}</span>
                   </td>
@@ -218,7 +233,7 @@ export function ControlEnvios(p: {
                   {plata(p.totales.porTienda[t] ?? 0)}
                 </td>
               ))}
-              <td className="px-2 py-2">{p.totales.propinasYAjustes ? plata(p.totales.propinasYAjustes) : "—"}</td>
+              {conSinTienda && <td className="px-2 py-2">{p.totales.sinTienda ? plata(p.totales.sinTienda) : "—"}</td>}
               <td className="px-2 py-2 text-primario">{plata(p.totales.totalOceans)}</td>
               {principal && <td className="px-2 py-2">{plata(p.totales.clicksi)}</td>}
               <td />
@@ -228,11 +243,16 @@ export function ControlEnvios(p: {
       </div>
       <p className="m-0 -mt-2 text-xs text-muted-foreground">El usuario de prueba sale para probar la app, pero no suma en los totales.</p>
 
-      {actual && <Detalle key={claveDe(actual)} f={actual} filas={p.filas} onElegir={setSel} jueves={p.jueves} terminada={p.terminada} puedeEscribir={p.puedeEscribir} pendiente={pendiente} correr={correr} />}
+      {actual && <Detalle key={claveDe(actual)} f={actual} filas={p.filas} tiendas={p.tiendasAjuste} onElegir={setSel} jueves={p.jueves} terminada={p.terminada} puedeEscribir={p.puedeEscribir} pendiente={pendiente} correr={correr} />}
 
       <Recibos mes={p.mes} recibos={p.recibos} jueves={p.jueves} puedeEscribir={p.puedeEscribir} pendiente={pendiente} correr={correr} />
     </>
   );
+}
+
+/** «incluye $2.00 de propinas», en letra pequeña debajo del monto. */
+function DeMas({ texto }: { texto: string }) {
+  return texto ? <span className="block text-[11px] font-normal whitespace-nowrap text-muted-foreground">{texto}</span> : null;
 }
 
 function Cifra({ titulo, valor, fuerte }: { titulo: string; valor: string; fuerte?: boolean }) {
@@ -247,16 +267,18 @@ function Cifra({ titulo, valor, fuerte }: { titulo: string; valor: string; fuert
 type Correr = (accion: () => Promise<{ error?: string; aviso?: string }>, ok: string) => void;
 
 /** El delivery elegido: día por día, cómo se calcula (con propinas), ajustes y nota, y sus datos del recibo. */
-function Detalle(p: { f: FilaControl; filas: FilaControl[]; onElegir: (f: FilaControl) => void; jueves: string; terminada: boolean; puedeEscribir: boolean; pendiente: boolean; correr: Correr }) {
+function Detalle(p: { f: FilaControl; filas: FilaControl[]; tiendas: string[]; onElegir: (f: FilaControl) => void; jueves: string; terminada: boolean; puedeEscribir: boolean; pendiente: boolean; correr: Correr }) {
   const { principal } = useListasEspacio();
   const { f } = p;
   const abierta = f.estado === "abierta";
   const editable = p.puedeEscribir && !!f.deliveryId && abierta;
-  const [propina, setPropina] = useState<string | null>(null);
-  const [ajuste, setAjuste] = useState<{ monto: string; motivo: string } | null>(null);
+  // La nota se puede escribir también con la semana ya mandada: no va en el recibo.
+  const anotable = p.puedeEscribir && !!f.deliveryId;
+  const [propina, setPropina] = useState<{ monto: string; tienda: string } | null>(null);
+  const [ajuste, setAjuste] = useState<{ monto: string; motivo: string; tienda: string } | null>(null);
+  const fichas = f.fichas ?? [];
   const [nota, setNota] = useState(f.nota);
   const [anular, setAnular] = useState<string | null>(null);
-  const subtotal = f.lineas.reduce((s, l) => s + l.total, 0);
   return (
     <section aria-labelledby="t-detalle" className="flex flex-col gap-3 rounded-xl border border-primario/30 px-4 py-3.5">
       {(f.fallidosLista ?? []).length > 0 && <Fallidos key={claveDe(f)} lista={f.fallidosLista} editable={p.puedeEscribir && abierta} pendiente={p.pendiente} correr={p.correr} />}
@@ -280,10 +302,12 @@ function Detalle(p: { f: FilaControl; filas: FilaControl[]; onElegir: (f: FilaCo
           );
         })}
       </div>
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,0.9fr)]">
-        <div className="flex flex-col gap-2">
-          <b className="text-sm">{f.nombre} · día por día</b>
-          <table className="w-full border-collapse text-[13px]">
+      <div className="grid gap-5 lg:grid-cols-2 2xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,0.9fr)]">
+        <div className="flex min-w-0 flex-col gap-2 overflow-x-auto lg:col-span-2 2xl:col-span-1">
+          <b className="text-sm">
+            {f.nombre} · día por día{fichas.length > 1 ? ", por ficha" : ""}
+          </b>
+          <table className="w-full border-collapse text-[13px] [&_td]:px-1 [&_th]:px-1">
             <thead>
               <tr className="text-right text-xs text-muted-foreground">
                 <th scope="col" className="py-1 text-left font-semibold">
@@ -321,18 +345,14 @@ function Detalle(p: { f: FilaControl; filas: FilaControl[]; onElegir: (f: FilaCo
             <tbody>
               {f.dias.length ? (
                 f.dias.map((d) => (
-                  <tr key={d.dia} className="border-t border-border/60 text-right">
-                    <td className="py-1.5 text-left">{diaConNombre(d.dia)}</td>
-                    <td className="py-1.5">{d.asignados}</td>
-                    <td className="py-1.5">{d.entregados}</td>
-                    <td className="py-1.5">{d.compartidas ?? 0}</td>
-                    <td className="py-1.5">{d.fueraRuta ?? 0}</td>
-                    <td className="py-1.5">{d.cambios}</td>
-                    <td className="py-1.5">{d.fallidos}</td>
-                    <td className="py-1.5">{d.retiros}</td>
-                    <td className="py-1.5">{d.propinas ? plata(d.propinas) : "—"}</td>
-                    <td className="py-1.5 font-semibold">{plata(d.pago)}</td>
-                  </tr>
+                  <Fragment key={d.dia}>
+                    <FilaDia titulo={diaConNombre(d.dia)} d={d} />
+                    {/* Con varias fichas (Deimibel), cada día se separa por ficha: el pago sigue siendo uno. */}
+                    {fichas.map((x) => {
+                      const suyo = x.dias.find((y) => y.dia === d.dia);
+                      return suyo ? <FilaDia key={x.courier} titulo={x.titulo} d={suyo} ficha /> : null;
+                    })}
+                  </Fragment>
                 ))
               ) : (
                 <tr>
@@ -351,6 +371,25 @@ function Detalle(p: { f: FilaControl; filas: FilaControl[]; onElegir: (f: FilaCo
         </div>
 
         <div className="flex flex-col gap-1.5 text-[13px]">
+          {fichas.length > 1 && (
+            <>
+              <b className="text-sm">Por ficha</b>
+              {fichas.map((x) => (
+                <Linea
+                  key={x.courier}
+                  texto={
+                    <>
+                      {x.titulo}
+                      <span className="block text-[11px] text-muted-foreground">
+                        {[...Object.entries(x.porTienda), ...(x.clicksi ? [["CLICKSI", x.clicksi] as const] : [])].map(([t, m]) => `${nombreTienda(t)} ${plata(m)}`).join(" · ") || "Sin pedidos pagados"}
+                      </span>
+                    </>
+                  }
+                  valor={plata(x.total)}
+                />
+              ))}
+            </>
+          )}
           <b className="text-sm">Cómo se calcula</b>
           {f.lineas.map((l) => (
             <Linea key={l.concepto} texto={textoLinea(l)} valor={plata(l.total)} />
@@ -360,7 +399,7 @@ function Detalle(p: { f: FilaControl; filas: FilaControl[]; onElegir: (f: FilaCo
               <>
                 Propinas
                 {editable && propina === null && (
-                  <button type="button" onClick={() => setPropina("")} className={`ml-1.5 min-h-7 rounded-md border border-dashed border-primario/60 bg-card px-2 text-xs font-semibold text-primario ${anilloFoco}`}>
+                  <button type="button" onClick={() => setPropina({ monto: "", tienda: "" })} className={`ml-1.5 min-h-7 rounded-md border border-dashed border-primario/60 bg-card px-2 text-xs font-semibold text-primario ${anilloFoco}`}>
                     + Agregar
                   </button>
                 )}
@@ -376,11 +415,11 @@ function Detalle(p: { f: FilaControl; filas: FilaControl[]; onElegir: (f: FilaCo
           )}
           {propina !== null && (
             <form
-              className="flex gap-1.5"
+              className="flex flex-wrap gap-1.5"
               onSubmit={(e) => {
                 e.preventDefault();
                 p.correr(async () => {
-                  const r = await agregarAjuste(f.deliveryId!, p.jueves, "propina", propina, "");
+                  const r = await agregarAjuste(f.deliveryId!, p.jueves, "propina", propina.monto, "", propina.tienda);
                   if (!r.error) setPropina(null);
                   return r;
                 }, "Propina agregada.");
@@ -389,8 +428,9 @@ function Detalle(p: { f: FilaControl; filas: FilaControl[]; onElegir: (f: FilaCo
               <label className="sr-only" htmlFor="propina">
                 Monto de la propina
               </label>
-              <input id="propina" inputMode="decimal" autoFocus placeholder="$0.00" value={propina} onChange={(e) => setPropina(e.target.value)} className={`${campo} w-24`} />
-              <button type="submit" disabled={p.pendiente} className={botonPri}>
+              <input id="propina" inputMode="decimal" autoFocus placeholder="$0.00" value={propina.monto} onChange={(e) => setPropina({ ...propina, monto: e.target.value })} className={`${campo} w-24`} />
+              <ElegirTienda id="propina-tienda" tiendas={p.tiendas} valor={propina.tienda} onCambio={(tienda) => setPropina({ ...propina, tienda })} />
+              <button type="submit" disabled={p.pendiente || !propina.monto.trim() || !propina.tienda} className={botonPri}>
                 Agregar
               </button>
               <button type="button" onClick={() => setPropina(null)} className={botonSec}>
@@ -399,7 +439,12 @@ function Detalle(p: { f: FilaControl; filas: FilaControl[]; onElegir: (f: FilaCo
             </form>
           )}
           {f.ajustes !== 0 && <Linea texto="Ajustes" valor={plata(f.ajustes)} />}
-          <Linea texto="Total de la semana" valor={plata(subtotal + f.propinas + f.ajustes)} borde />
+          {(textoExtras(f.extras?.CLICKSI) || sinTiendaDe(f) !== 0) && (
+            <span className="text-xs text-muted-foreground">
+              {[textoExtras(f.extras?.CLICKSI) && `ClickSi ${textoExtras(f.extras?.CLICKSI)}.`, sinTiendaDe(f) !== 0 && `${plata(sinTiendaDe(f))} no dicen de qué tienda son.`].filter(Boolean).join(" ")}
+            </span>
+          )}
+          <Linea texto="Total de la semana" valor={plata(f.totalOceans + f.clicksi)} borde />
           <Linea texto={principal ? "Paga Oceans (Oferfy, Kenku, Nuvo)" : "Total a pagar"} valor={plata(f.totalOceans)} morado />
           {principal && <Linea texto="Paga ClickSi" valor={plata(f.clicksi)} />}
           <span className="text-xs text-muted-foreground">
@@ -415,7 +460,7 @@ function Detalle(p: { f: FilaControl; filas: FilaControl[]; onElegir: (f: FilaCo
               {f.ajustesLista.map((a, i) => (
                 <li key={`${i}-${a.motivo}`} className="flex items-center justify-between gap-2 rounded-md bg-muted/50 px-2 py-1">
                   <span>
-                    {a.tipo === "propina" ? "Propina" : a.motivo} · <b>{plata(a.monto)}</b>
+                    {a.tipo === "propina" ? "Propina" : a.motivo} · {a.tienda ? nombreTienda(a.tienda) : <span className="font-semibold text-warning">sin tienda</span>} · <b>{plata(a.monto)}</b>
                   </span>
                   {editable && (
                     <button
@@ -433,7 +478,7 @@ function Detalle(p: { f: FilaControl; filas: FilaControl[]; onElegir: (f: FilaCo
           )}
           {editable &&
             (ajuste === null ? (
-              <button type="button" onClick={() => setAjuste({ monto: "", motivo: "" })} className={`min-h-9 rounded-lg border border-dashed border-primario/60 bg-card text-[13px] font-semibold text-primario ${anilloFoco}`}>
+              <button type="button" onClick={() => setAjuste({ monto: "", motivo: "", tienda: "" })} className={`min-h-9 rounded-lg border border-dashed border-primario/60 bg-card text-[13px] font-semibold text-primario ${anilloFoco}`}>
                 + Agregar ajuste (+ o −)
               </button>
             ) : (
@@ -442,25 +487,26 @@ function Detalle(p: { f: FilaControl; filas: FilaControl[]; onElegir: (f: FilaCo
                 onSubmit={(e) => {
                   e.preventDefault();
                   p.correr(async () => {
-                    const r = await agregarAjuste(f.deliveryId!, p.jueves, "ajuste", ajuste.monto, ajuste.motivo);
+                    const r = await agregarAjuste(f.deliveryId!, p.jueves, "ajuste", ajuste.monto, ajuste.motivo, ajuste.tienda);
                     if (!r.error) setAjuste(null);
                     return r;
                   }, "Ajuste agregado.");
                 }}
               >
-                <span className="text-xs text-muted-foreground">Reconocimiento, descuento de préstamo o pago retenido. Con − si descuenta.</span>
-                <div className="flex gap-1.5">
+                <span className="text-xs text-muted-foreground">Reconocimiento, descuento de préstamo o pago retenido. Con − si descuenta. Suma o resta dentro de su tienda.</span>
+                <div className="flex flex-wrap gap-1.5">
                   <label className="sr-only" htmlFor="aj-monto">
                     Monto
                   </label>
                   <input id="aj-monto" inputMode="decimal" placeholder="-50" value={ajuste.monto} onChange={(e) => setAjuste({ ...ajuste, monto: e.target.value })} className={`${campo} w-24`} />
+                  <ElegirTienda id="aj-tienda" tiendas={p.tiendas} valor={ajuste.tienda} onCambio={(tienda) => setAjuste({ ...ajuste, tienda })} />
                   <label className="sr-only" htmlFor="aj-motivo">
                     Motivo
                   </label>
                   <input id="aj-motivo" placeholder="Motivo" maxLength={200} value={ajuste.motivo} onChange={(e) => setAjuste({ ...ajuste, motivo: e.target.value })} className={`${campo} min-w-0 flex-1`} />
                 </div>
                 <div className="flex gap-1.5">
-                  <button type="submit" disabled={p.pendiente} className={botonPri}>
+                  <button type="submit" disabled={p.pendiente || !ajuste.monto.trim() || !ajuste.motivo.trim() || !ajuste.tienda} className={botonPri}>
                     Agregar
                   </button>
                   <button type="button" onClick={() => setAjuste(null)} className={botonSec}>
@@ -470,22 +516,23 @@ function Detalle(p: { f: FilaControl; filas: FilaControl[]; onElegir: (f: FilaCo
               </form>
             ))}
           <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold text-foreground-soft">Nota para el repartidor</span>
+            <span className="text-xs font-semibold text-foreground-soft">Nota para el repartidor (la ve en esta semana, en Mis pagos)</span>
             <textarea
               rows={3}
               value={nota}
-              disabled={!editable}
+              disabled={!anotable}
               maxLength={1500}
               onChange={(e) => setNota(e.target.value)}
               placeholder="Ej. En unos minutos se te envía el comprobante del pago."
               className="resize-none rounded-md border border-border-control px-2 py-1.5 text-[13px] disabled:bg-muted/40"
             />
           </label>
-          {editable && nota !== f.nota && (
+          {anotable && nota !== f.nota && (
             <button type="button" disabled={p.pendiente} onClick={() => p.correr(() => guardarNota(f.deliveryId!, p.jueves, nota), "Nota guardada.")} className={botonSec}>
               Guardar nota
             </button>
           )}
+          {f.deliveryId && <ComprobantesPago id={f.deliveryId} semanaId={f.semanaId} jueves={p.jueves} lista={f.comprobantesPago} puedeEscribir={p.puedeEscribir} pendiente={p.pendiente} correr={p.correr} />}
           {!f.deliveryId && <p className="m-0 text-xs text-destructive">«{f.nombre}» no es de ningún delivery registrado: pídele a un administrador que lo sume a sus nombres.</p>}
         </div>
       </div>
@@ -542,6 +589,92 @@ function Detalle(p: { f: FilaControl; filas: FilaControl[]; onElegir: (f: FilaCo
 
       {f.deliveryId && f.datos && <DatosRecibo key={f.deliveryId} id={f.deliveryId} datos={f.datos} tarifas={f.tarifas} puedeEscribir={p.puedeEscribir} pendiente={p.pendiente} correr={p.correr} />}
     </section>
+  );
+}
+
+/** Un día (o una ficha dentro del día) de la tabla del detalle. */
+function FilaDia({ titulo, d, ficha = false }: { titulo: string; d: DiaControl; ficha?: boolean }) {
+  const celda = ficha ? "pb-1.5" : "py-1.5";
+  return (
+    <tr className={`text-right ${ficha ? "text-xs text-muted-foreground" : "border-t border-border/60"}`}>
+      <td className={`${celda} text-left whitespace-nowrap ${ficha ? "!pl-4" : ""}`}>{titulo}</td>
+      <td className={celda}>{d.asignados}</td>
+      <td className={celda}>{d.entregados}</td>
+      <td className={celda}>{d.compartidas ?? 0}</td>
+      <td className={celda}>{d.fueraRuta ?? 0}</td>
+      <td className={celda}>{d.cambios}</td>
+      <td className={celda}>{d.fallidos}</td>
+      <td className={celda}>{d.retiros}</td>
+      <td className={celda}>{d.propinas ? plata(d.propinas) : "—"}</td>
+      <td className={`${celda} ${ficha ? "" : "font-semibold"}`}>{plata(d.pago)}</td>
+    </tr>
+  );
+}
+
+function ElegirTienda({ id, tiendas, valor, onCambio }: { id: string; tiendas: string[]; valor: string; onCambio: (t: string) => void }) {
+  return (
+    <>
+      <label className="sr-only" htmlFor={id}>
+        Tienda
+      </label>
+      <select id={id} value={valor} onChange={(e) => onCambio(e.target.value)} className={`${campo} w-32`}>
+        <option value="">¿Qué tienda?</option>
+        {tiendas.map((t) => (
+          <option key={t} value={t}>
+            {nombreTienda(t)}
+          </option>
+        ))}
+      </select>
+    </>
+  );
+}
+
+/** El comprobante de lo que se le pagó en la semana (31 dic 2026, pedido de María José): el delivery lo ve en Mis pagos, en esa misma semana. */
+function ComprobantesPago(p: { id: string; semanaId: string | null; jueves: string; lista: ComprobantePago[]; puedeEscribir: boolean; pendiente: boolean; correr: Correr }) {
+  return (
+    <div className="flex flex-col gap-1.5 border-t border-border pt-2">
+      <b className="text-sm">Comprobante de pago</b>
+      {p.lista.map((c, i) => (
+        <span key={c.ruta} className="flex items-center justify-between gap-2 rounded-md bg-muted/50 px-2 py-1">
+          <span className="min-w-0">
+            <a href={`/despacho-ciudad/control/comprobante/${p.semanaId}?n=${i}`} target="_blank" rel="noreferrer" className="block truncate font-semibold text-primario">
+              {c.nombre}
+            </a>
+            <span className="text-[11px] text-muted-foreground">
+              {c.por}
+              {c.en ? ` · ${fechaHora(c.en)}` : ""}
+            </span>
+          </span>
+          {p.puedeEscribir && (
+            <button type="button" disabled={p.pendiente} onClick={() => p.correr(() => quitarComprobantePago(p.id, p.jueves, c.ruta), "Comprobante quitado.")} className={`text-xs font-medium text-destructive ${anilloFoco}`}>
+              Quitar
+            </button>
+          )}
+        </span>
+      ))}
+      {p.lista.length === 0 && <span className="text-xs text-muted-foreground">Todavía no hay ninguno. Al subirlo, el delivery lo ve en su app, en esta semana.</span>}
+      {p.puedeEscribir && p.lista.length < MAX_COMPROBANTES_PAGO && (
+        <label className={`inline-flex min-h-9 cursor-pointer items-center justify-center rounded-lg border border-dashed border-primario/60 bg-card text-[13px] font-semibold text-primario focus-within:ring-2 focus-within:ring-primario ${p.pendiente ? "opacity-60" : ""}`}>
+          {p.pendiente ? "Guardando…" : "+ Subir comprobante (foto o PDF)"}
+          <input
+            type="file"
+            accept="image/*,application/pdf"
+            disabled={p.pendiente}
+            className="sr-only"
+            onChange={(e) => {
+              const archivo = e.target.files?.[0];
+              e.target.value = "";
+              if (!archivo) return;
+              p.correr(async () => {
+                const datos = new FormData();
+                datos.set("archivo", await comprimirFoto(archivo));
+                return subirComprobantePago(p.id, p.jueves, datos).catch(() => ({ error: "No se pudo subir. Si es un PDF, prueba con uno más liviano (hasta 1 MB) o con una foto." }));
+              }, "Comprobante subido: el delivery ya lo ve en su app.");
+            }}
+          />
+        </label>
+      )}
+    </div>
   );
 }
 

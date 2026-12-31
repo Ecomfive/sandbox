@@ -51,6 +51,7 @@ export default async function ControlEnviosPage({ searchParams }: { searchParams
       estado: s?.estado ?? "abierta",
       ajustesLista: s?.ajustes ?? [],
       nota: s?.nota ?? "",
+      comprobantesPago: s?.comprobantes ?? [],
       firmadaEn: s?.firmadaEn ?? null,
       anulados: s?.anulados.length ?? 0,
       datos: d ? { nombreCompleto: d.nombreCompleto ?? "", cedula: d.cedula ?? "", formaPago: d.formaPago, activo: d.activo } : null,
@@ -71,6 +72,7 @@ export default async function ControlEnviosPage({ searchParams }: { searchParams
         terminada={finSemanaPago(jueves) < hoy}
         filas={filas}
         tiendas={tiendas}
+        tiendasAjuste={[...tiendasDelControl(listas), ...(listas.principal ? ["CLICKSI"] : [])]}
         totales={totalesSemana(control.resumenes)}
         elegido={typeof sp.d === "string" ? sp.d : null}
         mes={mes}

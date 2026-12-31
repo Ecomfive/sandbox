@@ -292,7 +292,7 @@ export function fechasRapidas(hoy: string): { iso: string; texto: string }[] {
 }
 
 /** Un monto como se lee en el panel: «$1,132.64». */
-export const plata = (n: number | null | undefined) => `$${(n ?? 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export const plata = (n: number | null | undefined) => `${(n ?? 0) < 0 ? "−" : ""}$${Math.abs(n ?? 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /** El lunes de la semana de un día (la semana del panel va de lunes a domingo; cada lunes empieza de nuevo). */
 export function inicioSemana(iso: string): string {
