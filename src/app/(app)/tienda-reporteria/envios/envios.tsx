@@ -3,8 +3,10 @@
 import { useMemo, useState } from "react";
 import { Indicador, TableroIndicadores } from "@/components/panel/piezas-panel";
 import { AlertaIcon, EnvioIcon, ExtractoIcon } from "@/lib/nav-icons";
+import { anilloFoco } from "@/components/ui/field";
 import { Badge } from "@/components/ui/badge";
 import type { PermisosRep } from "@/lib/reporteria/contexto";
+import type { GuiaRepetida } from "@/lib/reporteria/prefactura";
 import { TIPOS_SALIDA, type Salida, type TipoSalida } from "@/lib/reporteria/salidas";
 import type { PedidoRep } from "@/lib/reporteria/tipos";
 import { NOMBRE_GRUPO, useFichaRep } from "../ficha";
@@ -18,7 +20,16 @@ interface FilaEnvio {
 }
 const TONO = { entregado: "success", devuelto: "destructive", novedad: "warning", en_ruta: "azul" } as const;
 
-export function EnviosReporteria({ pedidos, permisos, conCostos, prefactura }: { pedidos: PedidoRep[]; permisos: PermisosRep; conCostos: boolean; prefactura: { archivo: string; cuando: string; guias: number; conPedido: number } | null }) {
+const COLUMNAS_DOS_VECES: ColumnaRep<GuiaRepetida & { archivo: string }>[] = [
+  { id: "guia", titulo: "Guía", valor: (g) => g.guia },
+  { id: "pedido", titulo: "Pedido", valor: (g) => g.pedido },
+  { id: "antes", titulo: "Ya cobrada en", valor: (g) => g.antes },
+  { id: "valorAntes", titulo: "Cobró", valor: (g) => g.valorAntes, celda: (g) => dinero(g.valorAntes), derecha: true },
+  { id: "archivo", titulo: "Otra vez en", valor: (g) => g.archivo },
+  { id: "valor", titulo: "Cobró otra vez", valor: (g) => g.valor, celda: (g) => dinero(g.valor), derecha: true },
+];
+
+export function EnviosReporteria({ pedidos, permisos, conCostos, prefactura, dosVeces }: { pedidos: PedidoRep[]; permisos: PermisosRep; conCostos: boolean; prefactura: { archivo: string; cuando: string; guias: number; conPedido: number } | null; dosVeces: (GuiaRepetida & { archivo: string })[] }) {
   const [tipo, setTipo] = useState<TipoSalida | null>(null);
   const [deMas, setDeMas] = useState(false);
   const { abrir, ficha } = useFichaRep(pedidos, permisos, conCostos);
@@ -77,6 +88,17 @@ export function EnviosReporteria({ pedidos, permisos, conCostos, prefactura }: {
         <Indicador titulo="Facturado de más" icono={AlertaIcon} punto={cobrados ? "peligro" : "exito"} valor={String(cobrados)} detalle={cobrados === 1 ? "pedido con más cobros que salidas" : "pedidos con más cobros que salidas"} alPulsar={() => setDeMas(!deMas)} activo={deMas} />
         {prefactura && <Indicador titulo="Última prefactura (las 3 tiendas)" icono={ExtractoIcon} punto={prefactura.conPedido < prefactura.guias ? "aviso" : "exito"} valor={`${prefactura.conPedido} de ${prefactura.guias}`} detalle={`guías con su pedido · ${prefactura.archivo}`} />}
       </TableroIndicadores>
+      {dosVeces.length > 0 && (
+        <details className="rounded-xl border border-border bg-card">
+          <summary className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-4 text-sm font-medium ${anilloFoco}`}>
+            <span aria-hidden className="size-2 rounded-full bg-destructive" />
+            {dosVeces.length} {dosVeces.length === 1 ? "guía cobrada" : "guías cobradas"} en dos prefacturas · {dinero(dosVeces.reduce((a, g) => a + g.valor, 0))} por revisar
+          </summary>
+          <div className="border-t border-border p-4">
+            <TablaRep clave="reporteria-guias-dos-veces" etiqueta="Guías cobradas en dos prefacturas" filas={dosVeces} columnas={COLUMNAS_DOS_VECES} llave={(g) => `${g.guia}|${g.archivo}|${g.antes}`} vacio="No hay guías repetidas." />
+          </div>
+        </details>
+      )}
       <TablaRep
         clave="reporteria-envios"
         etiqueta="Envíos"

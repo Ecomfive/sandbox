@@ -82,11 +82,17 @@ export async function acreditadosAMano(supabase: SupabaseClient, tiendas: readon
   if (error) throw new Error(error.message);
   const ordenes = ((data ?? []) as Fila[]).filter(faltaPagar);
   if (!ordenes.length) return [];
-  const delBanco = new Set((await porTrozos<{ orden_id: string }>(ordenes.map((o) => String(o.id)), (t) => supabase.from("cob_pedidos").select("orden_id").in("orden_id", t).order("orden_id"))).map((x) => x.orden_id));
+  const delBanco = new Set((await porTrozos<{ orden_id: string }>(ordenes.map((o) => String(o.id)), (t) => supabase.from("cob_pedidos").select("orden_id").in("orden_id", t).order("orden_id").order("id"))).map((x) => x.orden_id));
   const nombreDe = new Map(tiendas.map((t) => [t.id, t.nombre]));
   return ordenes
     .filter((o) => !delBanco.has(String(o.id)))
     .map((o) => ({
+      id: String(o.id),
+      propina: 0,
+      propinaPara: null,
+      propinaSemana: null,
+      parcial: false,
+      falta: 0,
       ordenId: String(o.id),
       numero: sinAlmohadilla(o.numero),
       tienda: nombreDe.get(String(o.unidad_id)) ?? "",

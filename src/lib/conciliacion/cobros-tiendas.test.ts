@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cruzar, cuentaDeComprobante, cuentasDeCobros, diasDeTransferencia, mismaReferencia, nombraA, otraReferencia, pedidosEscritos, type Cierre, type CobroInforme, type Comprobante, type Entrada, type Lectura, type LineaBanco, type Pedido } from "./cobros-tiendas";
+import { cruzar, cuentaDeComprobante, cuentasDeCobros, diasDeTransferencia, mismaReferencia, nombraA, otraReferencia, pedidosEscritos, separarPropina, type Cierre, type CobroInforme, type Comprobante, type Entrada, type Lectura, type LineaBanco, type Pedido } from "./cobros-tiendas";
 
 const linea = (x: Partial<LineaBanco>): LineaBanco => ({ id: "l1", cuenta: "general", fecha: "2026-12-02", monto: 50, descripcion: "DEPOSITO CUENTA DE AHORROS SIN LIBRETA", referencia: null, ...x });
 const cobro = (x: Partial<CobroInforme>): CobroInforme => ({ id: "c1", fuente: "yappy", fecha: "2026-12-01", hora: null, referencia: null, lote: null, orden: null, tienda: null, ultimos4: null, comentario: null, monto: 50, anulada: false, informe: null, repetidaEn: null, ...x });
@@ -55,7 +55,42 @@ test("Yappy: un comprobante en dos pedidos, o un monto distinto al del pedido, n
   const base = { lineas: [linea({ monto: 50, descripcion: "DEPOSITO YAPPY (1 TRANSACCION)" })], cobros: [cobro({ referencia: "Q1" })] };
   const y = (id: string, ordenId: string) => comp({ id, ordenId, lectura: lectura({ tipo: "yappy", confirmacion: "Q1" }) });
   assert.match(con({ ...base, comprobantes: [y("a", "p1"), y("b", "p2")], pedidos: [pedido("p1", 50), pedido("p2", 50)] }).sueltos[0].motivo, /mismo comprobante/);
-  assert.match(con({ ...base, comprobantes: [y("a", "p1")], pedidos: [pedido("p1", 50.9)] }).sueltos[0].motivo, /sin los centavos/);
+  assert.match(con({ ...base, comprobantes: [y("a", "p1")], pedidos: [pedido("p1", 48)] }).sueltos[0].motivo, /se cobró \$50\.00 y vale \$48\.00/);
+});
+
+test("varios pagos: lo que entra de menos queda como pago parcial y el resto completa el pedido", () => {
+  const pagos = (montos: number[], p: object) =>
+    con({
+      lineas: [linea({ monto: montos.reduce((t, m) => t + m, 0), descripcion: `DEPOSITO YAPPY (${montos.length} TRANSACCIONES)` })],
+      cobros: montos.map((monto, i) => cobro({ id: `c${i}`, monto, referencia: `Q${i}` })),
+      comprobantes: montos.map((monto, i) => comp({ id: `k${i}`, ordenId: "p1", lectura: lectura({ tipo: "yappy", confirmacion: `Q${i}`, monto }) })),
+      pedidos: [{ ...pedido("p1", 30), ...p }],
+    });
+  const filas = (r: ReturnType<typeof pagos>) => r.lineas[0].pedidos.map((x) => [x.cobrado, x.parcial === true]);
+  assert.deepEqual(filas(pagos([29.2], {})), [[29.2, true]], "falta $0.80");
+  assert.deepEqual(filas(pagos([29.2, 0.8], {})), [[29.2, true], [0.8, false]], "los dos el mismo día");
+  assert.deepEqual(filas(pagos([0.8], { falta: 0.8 })), [[0.8, false]], "el resto llega otro día");
+  assert.deepEqual(filas(pagos([0.8], { falta: 0.8, cobrado: true })), [[0.8, false]], "aunque ya se hubiera aceptado la diferencia");
+  assert.match(pagos([0.5], { falta: 0.8, cobrado: true }).sueltos[0].motivo, /ya se cobró/);
+  assert.match(pagos([5], { falta: 0.8 }).sueltos[0].motivo, /solo le faltaban \$0\.80/);
+  assert.match(pagos([30], { cobrado: true }).sueltos[0].motivo, /ya se cobró/);
+});
+
+test("propina: solo se separa sola si el repartidor la anotó; los centavos son redondeo", () => {
+  const paga = (monto: number, propina?: number) =>
+    con({
+      lineas: [linea({ monto, descripcion: "DEPOSITO YAPPY (1 TRANSACCION)" })],
+      cobros: [cobro({ monto, referencia: "Q1" })],
+      comprobantes: [comp({ ordenId: "p1", lectura: lectura({ tipo: "yappy", confirmacion: "Q1", monto }) })],
+      pedidos: [{ ...pedido("p1", 24.99), propina }],
+    });
+  assert.deepEqual(paga(27, 2).lineas[0].pedidos.map((x) => [x.cobrado, x.propina]), [[24.99, 2.01]]);
+  assert.equal(paga(27).sueltos.length, 1);
+  assert.equal(paga(29, 2).sueltos.length, 1, "sobra más que la propina");
+  assert.deepEqual(paga(25).lineas[0].pedidos.map((x) => [x.cobrado, x.propina, x.parcial]), [[25, undefined, undefined]], "$25.00 por $24.99 entra solo");
+  assert.equal(paga(25.4).sueltos.length, 1);
+  assert.deepEqual(separarPropina(37, 34.99), { cobrado: 34.99, propina: 2.01 });
+  assert.deepEqual(separarPropina(20, 34.99), { cobrado: 20, propina: 0 });
 });
 
 test("MiPOS: el lote del afiliado es la línea; el pedido sale de lo escrito en el cobro; ClickSi y el recibo en otro pedido avisan", () => {

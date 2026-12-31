@@ -388,6 +388,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1269", que: "Chat de pedidos: desde dónde se marca un chat como leído, y reintento solo de archivos y plantillas que no salieron", prueba: { tipo: "columna", nombre: "tienda_chat_salida", columna: "tipo" } },
   { migracion: "1271", que: "Envíos Delivery: Cuentas con permiso propio, todas las fichas de Deimibel y un repartidor que ya no está", prueba: { tipo: "permiso", nombre: "despacho-ciudad-cuentas" } },
   { migracion: "1276", que: "App del delivery: el cliente pagó por adelantado (apagado hasta encenderlo)", prueba: { tipo: "columna", nombre: "mon_despachos", columna: "adelanto_estado" } },
+  { migracion: "1277", que: "Cobros de tiendas: varios pagos por pedido, propinas y guías cobradas dos veces", prueba: { tipo: "columna", nombre: "cob_pedidos", columna: "propina" } },
   { migracion: "1261", que: "Selección: «¿Lo tenemos?» y la lista de vendidos sin registro", prueba: { tipo: "tabla", nombre: "testing_ya_vendidos" } },
 ];
 

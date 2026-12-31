@@ -16,9 +16,9 @@ export const enlaceDeConciliado = (c: Pick<ConciliadoCon, "lineaId" | "cobroId">
 
 const uno = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? (v[0] ?? null) : (v ?? null));
 
-/** Sin la migración 1230, o sin conciliar, null. */
+/** Con varios pagos, el último. Sin la migración 1230, o sin conciliar, null. */
 export async function conciliadoCon(supabase: SupabaseClient, ordenId: string): Promise<ConciliadoCon | null> {
-  const { data } = await supabase.from("cob_pedidos").select("linea_id, cobro_id, conc_lineas!linea_id(fecha, referencia, descripcion, fin_cuentas(nombre), cob_lineas(metodo))").eq("orden_id", ordenId).maybeSingle();
+  const { data } = await supabase.from("cob_pedidos").select("linea_id, cobro_id, conc_lineas!linea_id(fecha, referencia, descripcion, fin_cuentas(nombre), cob_lineas(metodo))").eq("orden_id", ordenId).order("creado_en", { ascending: false }).limit(1).maybeSingle();
   type Linea = { fecha: string; referencia: string | null; descripcion: string | null; fin_cuentas: { nombre: string } | { nombre: string }[] | null; cob_lineas: { metodo: string | null } | { metodo: string | null }[] | null };
   const l = uno(data?.conc_lineas as unknown as Linea | Linea[] | null);
   if (!data || !l) return null;

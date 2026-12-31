@@ -27,6 +27,7 @@ import { costoProductos, reembolsadoEnShopify } from "./resumen";
 import { cobrosDeMas, costoDeSalidas, salidasDe, type CobroPrefactura, type FilaReparto, type GrupoSalida, type GuiaRep } from "./salidas";
 import { esEstadoSinRetiro, tiendaDeTexto } from "@/lib/wms/reembolso-sin-retiro";
 import type { CasoRep, LineaRep, ManualRep, ObservacionRep, PedidoRep } from "./tipos";
+import type { GuiaRepetida } from "./prefactura";
 
 export const SIN_MIGRACION = "Falta correr la migración 1077 (Reportería de pedidos) en Supabase: no hay observaciones, acreditación con banco ni cierre del mes.";
 
@@ -386,6 +387,20 @@ export async function ultimaPrefactura(supabase: SupabaseClient): Promise<{ arch
   const guias = [...new Set((filas ?? []).map((f) => f.guia))];
   const con = await enTandas(guias, (t) => supabase.from("tienda_guias").select("guia").not("orden_id", "is", null).in("guia", t));
   return { archivo: String(c.archivo), cuando: String(c.subido_en), guias: guias.length, conPedido: new Set(con.map((g) => String(g.guia))).size };
+}
+
+/** Las guías que Servientrega cobró en dos prefacturas, de las últimas cargas. */
+export async function guiasCobradasDosVeces(supabase: SupabaseClient): Promise<(GuiaRepetida & { archivo: string })[]> {
+  const { data } = await supabase.from("rep_cargas").select("archivo, repetidas, subido_en").eq("tipo", "prefactura").order("subido_en", { ascending: false }).limit(12);
+  const vistas = new Set<string>();
+  return (data ?? []).flatMap((c) =>
+    ((c.repetidas ?? []) as GuiaRepetida[]).flatMap((r) => {
+      const k = [r.guia, ...[r.antes, String(c.archivo)].sort()].join("|");
+      if (vistas.has(k)) return [];
+      vistas.add(k);
+      return [{ ...r, archivo: String(c.archivo) }];
+    }),
+  );
 }
 
 const COLS_OBS = "id, orden_id, sobre, responsable, texto, creado_por_nombre, creado_en, respuesta, respondida_por_nombre, respondida_en, resuelta_en, ven_ordenes!inner(numero, unidad_id, fin_unidades(nombre))";

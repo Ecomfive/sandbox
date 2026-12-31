@@ -53,26 +53,29 @@ export function CobrosTiendas({ datos, pendientes, adelantados, aMano, abrirAdel
   }, [datos, opciones]);
   const filas = useMemo(() => todas.filter((f) => (!cuenta || f.cuenta === cuenta) && (!fecha || f.fecha === fecha)), [todas, cuenta, fecha]);
   const encontradas = useMemo(() => filas.filter((f) => coincide(f, texto)), [filas, texto]);
-  const deBandeja = (fs: FilaCobro[]) => (bandeja === "conciliado" ? fs.filter((f) => f.estado !== "por_revisar") : bandeja === "por_revisar" ? fs.filter((f) => f.estado === "por_revisar") : fs);
+  // El depósito de Yappy repite los pagos de sus transacciones: se ve la transacción.
+  const incompleta = (f: FilaCobro) => f.pedidos.some((p) => p.parcial && (!!f.transaccion || !todas.some((t) => t.transaccion && t.pedidos.some((x) => x.id === p.id))));
+  const deBandeja = (fs: FilaCobro[]) => (bandeja === "conciliado" ? fs.filter((f) => f.estado !== "por_revisar") : bandeja === "por_revisar" ? fs.filter((f) => f.estado === "por_revisar") : bandeja === "incompletos" ? fs.filter(incompleta) : fs);
   const visibles = deBandeja(encontradas);
   const fila = abierta ? (todas.find((f) => f.id === abierta.id) ?? null) : null;
 
   // El depósito de Yappy trae los mismos pedidos que sus transacciones: cada pedido cuenta una vez.
-  const reales = [...new Map(filas.flatMap((f) => f.pedidos.map((p) => [p.ordenId, { ...p, fechaBanco: f.fecha as string | null }] as const))).values()];
+  const reales = [...new Map(filas.flatMap((f) => f.pedidos.map((p) => [p.ordenId, { ...p, cobrado: p.cobrado < p.esperado ? p.esperado - p.falta : p.cobrado, fechaBanco: f.fecha as string | null }] as const))).values()];
   // Los acreditados a mano no tienen línea del banco ni dependen del mes: se marcan «Pagado» en la misma bandeja.
   const sinPagar = [...reales.filter((p) => p.acreditado && !p.pagado), ...(cuenta || fecha ? [] : aMano)];
   const conFalla = reales.filter((p): p is typeof p & { error: string } => !!p.error);
-  const sinAcreditar = datos.lineas.flatMap((l) => l.pedidos.filter((p) => !p.propuesto && !p.acreditado && !p.error)).length;
+  const sinAcreditar = datos.lineas.flatMap((l) => l.pedidos.filter((p) => !p.propuesto && !p.parcial && !p.acreditado && !p.error)).length;
   const porRevisar = filas.filter((f) => f.estado === "por_revisar").length;
   const cuantas: Record<Bandeja, number> = {
     adelantados: adelantados.length,
     por_revisar: porRevisar,
+    incompletos: reales.filter((p) => p.parcial).length,
     pendientes: pendientes.reduce((t, p) => t + p.pedidos, 0),
     pagado: sinPagar.length,
     conciliado: filas.length - porRevisar,
     todas: filas.length,
   };
-  const conLista = bandeja === "todas" || bandeja === "conciliado" || bandeja === "por_revisar";
+  const conLista = bandeja === "todas" || bandeja === "conciliado" || bandeja === "por_revisar" || bandeja === "incompletos";
   const acreditar = () => {
     setAbierta(null);
     void cruce.correr(true);

@@ -81,3 +81,33 @@ export function validarFilaPrefactura(v: unknown): FilaPrefactura | null {
   const fecha = typeof m.fecha === "string" && /^\d{4}-\d{2}-\d{2}$/.test(m.fecha) ? m.fecha : null;
   return { guia: m.guia, valor: Math.round(m.valor * 100) / 100, fecha, concepto: texto(m.concepto, 120), numeroPedido: texto(m.numeroPedido, 40), huella: m.huella };
 }
+
+/** Una guía que Servientrega ya había cobrado en otra prefactura. */
+export interface GuiaRepetida {
+  guia: string;
+  pedido: string | null;
+  valor: number;
+  /** El archivo donde ya venía y lo que cobró allí. */
+  antes: string;
+  valorAntes: number;
+}
+const sinCopia = (archivo: string) => archivo.replace(/\s*\(\d+\)(?=\.\w+$|$)/, "").trim().toLowerCase();
+
+/** Las guías de este archivo que ya venían en otro. Volver a subir el mismo archivo no es una repetición. */
+export function guiasRepetidas(filas: readonly FilaPrefactura[], cobradas: readonly { guia: string; valor: number; huella: string; archivo: string }[], archivo: string): GuiaRepetida[] {
+  const huellas = new Set(cobradas.map((c) => c.huella));
+  if (filas.every((f) => huellas.has(f.huella))) return [];
+  const antes = new Map<string, { archivo: string; valor: number }>();
+  for (const c of cobradas) {
+    if (sinCopia(c.archivo) === sinCopia(archivo)) continue;
+    antes.set(c.guia, { archivo: c.archivo, valor: (antes.get(c.guia)?.valor ?? 0) + c.valor });
+  }
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const salida = new Map<string, GuiaRepetida>();
+  for (const f of filas) {
+    const a = antes.get(f.guia);
+    if (!a) continue;
+    salida.set(f.guia, { guia: f.guia, pedido: f.numeroPedido ?? null, valor: r2((salida.get(f.guia)?.valor ?? 0) + f.valor), antes: a.archivo, valorAntes: r2(a.valor) });
+  }
+  return [...salida.values()];
+}

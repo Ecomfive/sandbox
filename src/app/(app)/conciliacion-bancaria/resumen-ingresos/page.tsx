@@ -110,6 +110,11 @@ function TablaResumen({ r, mes }: { r: ResumenIngresos; mes: string }) {
           </tbody>
         </table>
       </div>
+      {r.propinas > 0 && (
+        <p className="m-0 text-sm">
+          Aparte, <b className="font-semibold tabular-nums">{plata(r.propinas)}</b> de lo que entró son propinas de los repartidores: no son venta de ninguna tienda y se les pagan en su semana.
+        </p>
+      )}
       {r.sinRepartir !== 0 && (
         <p className="m-0 text-sm">
           Entraron {plata(r.conciliado)} ya conciliados y {plata(r.repartido)} tienen su tienda: quedan <b className="font-semibold tabular-nums">{con(r.sinRepartir)}</b> de cobros de Yappy y MiPOS sin pedido, comisiones y ajustes.

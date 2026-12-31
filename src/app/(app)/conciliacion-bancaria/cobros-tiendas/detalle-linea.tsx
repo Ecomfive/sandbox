@@ -5,13 +5,13 @@ import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { anilloFoco, fieldClass, labelClass } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
-import { NOMBRE_METODO, plata, TIPOS_INGRESO, type Metodo } from "@/lib/conciliacion/cobros-tiendas";
-import { filaDeLinea } from "@/lib/conciliacion/cobros-vista";
+import { centavos, NOMBRE_METODO, plata, TIPOS_INGRESO, type Metodo } from "@/lib/conciliacion/cobros-tiendas";
+import { filaDeLinea, opcionesDeDiferencia, type ComoDiferencia } from "@/lib/conciliacion/cobros-vista";
 import type { ComprobanteVista, LineaVista } from "@/lib/conciliacion/cobros-tiendas-datos";
 import { RESPONSABLES } from "@/lib/reporteria/cobros";
 import { ajustarCobro, desconciliarCobro, elegirDeudoraCobro, observarCobro, otroIngresoCobro, volverACruzarCobro } from "./actions";
 import { ConciliarAMano } from "./conciliar-a-mano";
-import { Bloque, claseBoton, dato, EstadoDeFila, ORIGEN_COMPROBANTE, TablaPedidos, VerComprobante } from "./piezas";
+import { Bloque, claseBoton, dato, ElegirDiferencia, EstadoDeFila, ORIGEN_COMPROBANTE, TablaPedidos, VerComprobante } from "./piezas";
 
 type Forma = "mano" | "ajuste" | "observacion" | "otro" | "desconciliar" | null;
 type Respuesta = { error: string } | { diferencia: number } | { ok: true } | { pedidos: number; pagados: string[] };
@@ -23,12 +23,14 @@ export function DetalleLinea({ l, cuenta, comprobantes, tiendas, puedeEscribir, 
   const [error, setError] = useState<string | null>(null);
   const [diferencia, setDiferencia] = useState<number | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const [como, setComo] = useState<ComoDiferencia | null>(null);
   const router = useRouter();
   const { mostrarToast } = useToast();
   const hecha = l.estado === "conciliado" || l.estado === "otro_ingreso";
   // Lo que se cerró en la otra pestaña no tiene registro aquí: se deshace allá.
   const deAlla = hecha && !l.metodo && !l.tipoIngreso;
-  const esperado = l.pedidos.reduce((t, p) => t + p.esperado, 0);
+  const esperado = l.pedidos.reduce((t, p) => t + (p.propuesto ? p.falta : p.esperado), 0);
+  const opciones = opcionesDeDiferencia((centavos(l.monto) - centavos(esperado)) / 100, l.pedidos.length);
 
   const abrir = (f: Forma) => {
     setForma((antes) => (antes === f ? null : f));
@@ -59,7 +61,7 @@ export function DetalleLinea({ l, cuenta, comprobantes, tiendas, puedeEscribir, 
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     const v = (k: string) => String(f.get(k) ?? "");
-    if (forma === "ajuste") void mandar(() => ajustarCobro(l.id, v("motivo")), "Línea conciliada con el ajuste.", true);
+    if (forma === "ajuste") void mandar(() => ajustarCobro(l.id, v("motivo"), como ?? "diferencia"), "Línea conciliada con el ajuste.", true);
     if (forma === "otro") void mandar(() => otroIngresoCobro(l.id, v("tipo"), v("tienda"), v("motivo")), "Quedó como otro ingreso.");
     if (forma === "desconciliar") void mandar(() => desconciliarCobro(l.id, v("motivo")), "Línea desconciliada: sus pedidos vuelven a «no acreditado».");
     if (forma === "observacion") void mandar(() => observarCobro(l.id, `${v("pedido")} ${v("tienda")}`, v("responsable"), v("texto")), "Observación guardada. Se sigue en la Reportería.");
@@ -145,7 +147,7 @@ export function DetalleLinea({ l, cuenta, comprobantes, tiendas, puedeEscribir, 
         {l.por && <p className="m-0 text-xs text-muted-foreground">{l.delExcel ? "Del Excel · " : ""}{l.por}</p>}
       </Bloque>
 
-      {l.pedidos.length > 0 && <TablaPedidos pedidos={l.pedidos} titulo={l.pedidos[0].propuesto ? "Pedidos que cobraría" : "Pedidos"} />}
+      {l.pedidos.length > 0 && <TablaPedidos pedidos={l.pedidos} titulo={l.pedidos[0].propuesto ? "Pedidos que cobraría" : "Pedidos"} puedeEscribir={puedeEscribir} />}
 
       {puedeEscribir && !deAlla && (
         <div className="flex flex-col gap-3 border-t border-border px-4 py-3">
@@ -170,9 +172,10 @@ export function DetalleLinea({ l, cuenta, comprobantes, tiendas, puedeEscribir, 
                   <p className="m-0 text-sm">El monto coincide con sus pedidos: al guardar, confirmas que es su comprobante.</p>
                 ) : (
                   <p className="m-0 text-sm">
-                  Entraron {plata(l.monto)} y los pedidos valen {plata(esperado)}: se acepta una diferencia de <b className="font-semibold">{l.monto < esperado ? "−" : "+"}{plata(Math.abs(l.monto - esperado))}</b>.
+                  Entraron {plata(l.monto)} y {opciones.length ? "al pedido le faltan" : "los pedidos valen"} {plata(esperado)}: {opciones.length ? "la diferencia es de" : "se acepta una diferencia de"} <b className="font-semibold">{l.monto < esperado ? "−" : "+"}{plata(Math.abs(l.monto - esperado))}</b>.
                 </p>
                 )}
+                {opciones.length > 0 && <ElegirDiferencia opciones={opciones} valor={como} alElegir={setComo} />}
                 </>
               )}
               {forma === "otro" && (
@@ -243,7 +246,7 @@ export function DetalleLinea({ l, cuenta, comprobantes, tiendas, puedeEscribir, 
                   Cancelar
                 </button>
                 <Button type="submit" disabled={enviando}>
-                  {enviando ? "Guardando…" : diferencia !== null ? "Aceptar la diferencia" : { ajuste: Math.round(l.monto * 100) === Math.round(esperado * 100) ? "Confirmar" : "Aceptar el ajuste", otro: "Guardar", observacion: "Guardar", desconciliar: "Desconciliar" }[forma]}
+                  {enviando ? "Guardando…" : diferencia !== null ? "Aceptar la diferencia" : { ajuste: Math.round(l.monto * 100) === Math.round(esperado * 100) ? "Confirmar" : opciones.length ? "Guardar" : "Aceptar el ajuste", otro: "Guardar", observacion: "Guardar", desconciliar: "Desconciliar" }[forma]}
                 </Button>
               </div>
             </form>

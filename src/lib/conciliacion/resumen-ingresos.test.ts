@@ -30,3 +30,24 @@ test("cada tienda suma sus pedidos por método y se compara con la Reportería",
   assert.equal(r.tiendas[1].diferencia, 0);
   assert.equal(r.sinRepartir, 5, "lo que entró y todavía no es de ningún pedido");
 });
+
+test("la propina entra al banco, pero no es venta de la tienda; un pedido con dos pagos cuenta una vez", () => {
+  const r = resumirIngresos(
+    ["Kenku"],
+    [
+      { tienda: "Kenku", metodo: "yappy", cobrado: 34.99, propina: 2.01, orden: "a" },
+      { tienda: "Kenku", metodo: "yappy", cobrado: 32.1, orden: "b" },
+      { tienda: "Kenku", metodo: "yappy", cobrado: 0.8, orden: "b" },
+    ],
+    [{ estado: "conciliado", monto: 69.9, tienda: null, tipoIngreso: null }],
+    [
+      { tienda: "Kenku", total: 34.99, entregado: true },
+      { tienda: "Kenku", total: 32.9, entregado: true },
+    ],
+  );
+  assert.equal(r.tiendas[0].ventas, 67.89);
+  assert.equal(r.tiendas[0].diferencia, 0, "igual a la Reportería");
+  assert.equal(r.tiendas[0].pedidos, 2);
+  assert.equal(r.propinas, 2.01);
+  assert.equal(r.sinRepartir, 0);
+});

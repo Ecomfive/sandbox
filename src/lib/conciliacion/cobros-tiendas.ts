@@ -129,7 +129,12 @@ export interface Pedido {
   total: number;
   estado: string | null;
   /** Ya se cobró en otra línea del banco. */
+  /** Ya está cerrado: lo que entró cubre la venta o alguien aceptó la diferencia. */
   cobrado: boolean;
+  /** Lo que falta por entrar, cuando ya tiene un pago (31 dic 2026). Sin dato, el total. */
+  falta?: number;
+  /** La propina que el repartidor anotó al entregarlo. */
+  propina?: number;
 }
 
 export interface Cierre {
@@ -238,6 +243,22 @@ export interface PedidoCobrado {
   cobrado: number;
   cobroId: string | null;
   comprobanteId: string | null;
+  /** Lo que el cliente pagó de más para el repartidor: no es venta de la tienda. */
+  propina?: number;
+  /** Es un pago del pedido, no todo: queda «Pago incompleto» hasta que entre lo que falta. */
+  parcial?: boolean;
+}
+
+/** Con menos de un dólar de más es redondeo ($30.00 por $29.99), no propina. */
+export const MINIMO_PROPINA = 1;
+
+/** ¿Lo que entró de más es la propina que anotó el repartidor? Los centavos de redondeo van con ella. */
+export const esLaPropina = (deMas: number, anotada: number | null | undefined): boolean => deMas > 0 && !!anotada && Math.abs(centavos(deMas) - centavos(anotada)) < 100;
+
+/** Lo que entró por un pedido, separado en lo suyo y la propina. */
+export function separarPropina(monto: number, falta: number): { cobrado: number; propina: number } {
+  const propina = Math.max(0, centavos(monto) - centavos(falta));
+  return { cobrado: (centavos(monto) - propina) / 100, propina: propina / 100 };
 }
 
 export interface Resultado {
@@ -333,11 +354,26 @@ export function nombraA(descripcion: string, persona: string): boolean {
  * Cruza las líneas. Cada comprobante, corte, lote y pedido se usa una sola vez; en cuanto hay dos líneas posibles para el mismo comprobante (o al revés), ninguna
  * se concilia y las dos dicen por qué.
  */
+/** Un pago con su pedido: cuánto le cubre, cuánto es propina y si todavía queda debiendo. */
+interface PedidoDePago {
+  pedido: Pedido;
+  comprobanteId: string | null;
+  cobrado: number;
+  propina: number;
+  parcial: boolean;
+}
+
 export function cruzar(e: Entrada): Cruce {
   const pedidoDe = new Map(e.pedidos.map((p) => [p.id, p]));
   const porNumero = new Map<string, Pedido[]>();
   for (const p of e.pedidos) porNumero.set(numeroLimpio(p.numero), [...(porNumero.get(numeroLimpio(p.numero)) ?? []), p]);
   const usados = new Set<string>(e.pedidos.filter((p) => p.cobrado).map((p) => p.id));
+  const faltas = new Map(e.pedidos.map((p) => [p.id, p.falta ?? (p.cobrado ? 0 : p.total)]));
+  const faltaDe = (p: Pedido) => faltas.get(p.id) ?? 0;
+  const cobrar = (p: PedidoCobrado) => {
+    faltas.set(p.ordenId, Math.max(0, centavos(faltas.get(p.ordenId) ?? 0) - centavos(p.cobrado)) / 100);
+    if (!p.parcial) usados.add(p.ordenId);
+  };
   const lineas = [...e.lineas].filter((l) => l.monto > 0).sort((a, b) => a.fecha.localeCompare(b.fecha));
   const hechas = new Map<string, Resultado>();
   const sueltos: CobroSuelto[] = [];
@@ -346,7 +382,7 @@ export function cruzar(e: Entrada): Cruce {
     hechas.set(l.id, { lineaId: l.id, estado: "por_revisar", metodo, motivo, avisos: [], tienda: null, cobros: [], comprobantes: [], pedidos: [], ...extra });
   const conciliar = (l: LineaBanco, metodo: Metodo, motivo: string, extra: Partial<Resultado>) => {
     const pedidos = extra.pedidos ?? [];
-    for (const p of pedidos) usados.add(p.ordenId);
+    if (metodo !== "yappy" && metodo !== "mipos") for (const p of pedidos) cobrar(p);
     const tiendas = [...new Set(pedidos.map((p) => p.tienda))];
     hechas.set(l.id, { lineaId: l.id, estado: "conciliado", metodo, motivo, avisos: [], tienda: tiendas.length === 1 ? tiendas[0] : null, cobros: [], comprobantes: [], ...extra, pedidos });
   };
@@ -367,7 +403,7 @@ export function cruzar(e: Entrada): Cruce {
   }
 
   /** El pedido de una transacción, o por qué no se puede acreditar. */
-  function pedidoDeCobro(c: CobroInforme, comprobantesDe: Comprobante[]): { pedido: Pedido; comprobanteId: string | null } | { motivo: string } {
+  function pedidoDeCobro(c: CobroInforme, comprobantesDe: Comprobante[]): PedidoDePago | { motivo: string } {
     const adjuntos = [...new Set(comprobantesDe.map((x) => x.ordenId).filter((x): x is string => !!x))];
     if (c.fuente === "mipos") {
       if (esDeClickSi(c.orden)) return { motivo: `El cobro dice ${c.orden}: es un pedido de ClickSi y entró en nuestro MiPOS` };
@@ -390,11 +426,22 @@ export function cruzar(e: Entrada): Cruce {
     return p ? revisarPedido(p, c.monto, comprobantesDe[0].id) : { motivo: "El pedido del comprobante no es de estas tiendas" };
   }
 
-  function revisarPedido(p: Pedido, monto: number, comprobanteId: string | null): { pedido: Pedido; comprobanteId: string | null } | { motivo: string } {
-    if (usados.has(p.id)) return { motivo: `#${p.numero} ya se cobró en otra línea del banco` };
+  /**
+   * Lo que un pago probado le cubre a su pedido. Si es menos de lo que falta, entra como un pago parcial: no se acredita hasta completar la venta. Si es más, solo pasa
+   * solo cuando el cliente redondeó los centavos o el repartidor anotó esa propina; lo demás lo decide una persona.
+   */
+  function revisarPedido(p: Pedido, monto: number, comprobanteId: string | null): PedidoDePago | { motivo: string } {
+    const falta = faltaDe(p);
+    const deMas = (centavos(monto) - centavos(falta)) / 100;
+    if (falta <= 0 || (usados.has(p.id) && deMas !== 0)) return { motivo: `#${p.numero} ya se cobró en otra línea del banco` };
     if (p.estado === "cancelada") return { motivo: `#${p.numero} está cancelado` };
-    const d = diferenciaDePedido(p, monto);
-    return d ? { motivo: d } : { pedido: p, comprobanteId };
+    // $30.00 por $29.99: el cliente redondeó. No es propina ni hay nada que decidir.
+    if (deMas > 0 && deMas < MINIMO_PROPINA && centavos(monto) % 100 === 0 && !p.propina) return { pedido: p, comprobanteId, cobrado: monto, propina: 0, parcial: false };
+    if (deMas > 0 && !esLaPropina(deMas, p.propina)) return { motivo: falta < p.total ? `#${p.numero}: entró ${plata(monto)} y solo le faltaban ${plata(falta)}` : diferenciaDePedido(p, monto)! };
+    return { pedido: p, comprobanteId, ...separarPropina(monto, falta), parcial: deMas < 0 };
+  }
+  function filaDePago(r: PedidoDePago, cobroId: string | null): PedidoCobrado {
+    return { ordenId: r.pedido.id, numero: r.pedido.numero, tienda: r.pedido.tienda, esperado: r.pedido.total, cobrado: r.cobrado, cobroId, comprobanteId: r.comprobanteId, ...(r.propina ? { propina: r.propina } : {}), ...(r.parcial ? { parcial: true } : {}) };
   }
 
   /** Segundo nivel de Yappy y MiPOS: cada transacción con su pedido. Lo que no cruza queda suelto y no frena a los demás. */
@@ -413,8 +460,9 @@ export function cruzar(e: Entrada): Cruce {
         sueltos.push({ cobroId: c.id, motivo: r.motivo });
         continue;
       }
-      usados.add(r.pedido.id);
-      pedidos.push({ ordenId: r.pedido.id, numero: r.pedido.numero, tienda: r.pedido.tienda, esperado: r.pedido.total, cobrado: c.monto, cobroId: c.id, comprobanteId: r.comprobanteId });
+      const fila = filaDePago(r, c.id);
+      cobrar(fila);
+      pedidos.push(fila);
     }
     return pedidos;
   }
@@ -496,7 +544,7 @@ export function cruzar(e: Entrada): Cruce {
         }
         if (usados.has(hay[0].id)) problemas.push(`#${hay[0].numero} ya se cobró en otra línea del banco`);
         else {
-          const d = diferenciaDePedido(hay[0], g.monto);
+          const d = diferenciaDePedido({ ...hay[0], total: faltaDe(hay[0]) }, g.monto);
           if (d) problemas.push(d);
           cobrados.push({ ordenId: hay[0].id, numero: hay[0].numero, tienda: hay[0].tienda, esperado: hay[0].total, cobrado: g.monto, cobroId: g.id, comprobanteId: p.comprobante.id });
         }
@@ -545,7 +593,7 @@ export function cruzar(e: Entrada): Cruce {
             problemas.push(`#${ped.numero} ya se cobró en otra línea del banco`);
             continue;
           }
-          const d = diferenciaDePedido(ped, x.cobrado);
+          const d = diferenciaDePedido({ ...ped, total: faltaDe(ped) }, x.cobrado);
           if (d) problemas.push(d);
           cobrados.push({ ordenId: ped.id, numero: ped.numero, tienda: ped.tienda, esperado: ped.total, cobrado: x.cobrado, cobroId: null, comprobanteId: p.comprobante.id });
         }
@@ -592,13 +640,13 @@ export function cruzar(e: Entrada): Cruce {
       (p) => [p.lectura.confirmacion],
       (p, l, aviso) => {
         const r = revisarPedido(p.pedido, p.lectura.monto!, p.comprobante.id);
-        const fila = { ordenId: p.pedido.id, numero: p.pedido.numero, tienda: p.pedido.tienda, esperado: p.pedido.total, cobrado: p.lectura.monto!, cobroId: null, comprobanteId: p.comprobante.id };
+        const fila: PedidoCobrado = "motivo" in r ? { ordenId: p.pedido.id, numero: p.pedido.numero, tienda: p.pedido.tienda, esperado: p.pedido.total, cobrado: p.lectura.monto!, cobroId: null, comprobanteId: p.comprobante.id } : filaDePago(r, null);
         // Sin la misma referencia en los dos lados no se concilia sola (28 dic 2026, revisión de seguridad): una imagen recortada o falsa con el monto y el día de otro depósito
         // acreditaría el pedido con el dinero de otro cliente. Queda propuesta y la persona la confirma.
         const sinPrueba = aviso || mismaReferencia(l.referencia, p.lectura.confirmacion) ? null : faltaReferencia(l.referencia, p.lectura.confirmacion);
         const avisos = [aviso, sinPrueba, "motivo" in r ? r.motivo : null].filter((x): x is string => !!x);
         if (avisos.length) revisar(l, "transferencia", sinPrueba ? `Puede ser la transferencia de #${p.pedido.numero}, pero falta la referencia que lo pruebe` : aviso ? `Puede ser la transferencia de #${p.pedido.numero}, pero la referencia no coincide` : `Es la transferencia de #${p.pedido.numero}, pero hay algo por revisar`, { avisos, comprobantes: [p.comprobante.id], pedidos: usados.has(p.pedido.id) ? [] : [fila], tienda: p.pedido.tienda });
-        else conciliar(l, "transferencia", `Es la transferencia de #${p.pedido.numero}, por el comprobante del ${dia(p.lectura.fecha!)}`, { comprobantes: [p.comprobante.id], pedidos: [fila] });
+        else conciliar(l, "transferencia", `Es la transferencia de #${p.pedido.numero}, por el comprobante del ${dia(p.lectura.fecha!)}${fila.parcial ? ". Es un pago del pedido: falta el resto" : ""}`, { comprobantes: [p.comprobante.id], pedidos: [fila] });
       },
       (l) => revisar(l, "transferencia", "Hay más de una transferencia igual y ninguna trae la confirmación del comprobante"),
     );
