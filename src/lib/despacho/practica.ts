@@ -10,6 +10,9 @@ export const APP_REAL_DESDE = "2027-01-04";
 
 export const esCuentaPrueba = (cuenta: { courier: string }): boolean => nombreRepartidor(cuenta.courier) === REPARTIDOR_PRUEBA;
 
+/** Sin lo de la cuenta de prueba: para lo que cuenta dinero o mueve paquetes de verdad (Cobros de tiendas, Reprogramados, paquetes perdidos). */
+export const sinPrueba = <T extends { courier?: unknown }>(filas: readonly T[]): T[] => filas.filter((f) => nombreRepartidor(f.courier as string | null) !== REPARTIDOR_PRUEBA);
+
 export const enPractica = (cuenta: { courier: string }, hoy: string): boolean => hoy < APP_REAL_DESDE && !esCuentaPrueba(cuenta);
 
 export const AVISO_PRACTICA = "Modo práctica: no se guardó nada. Márcalo en Monday, como siempre.";

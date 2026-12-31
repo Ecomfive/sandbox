@@ -14,6 +14,7 @@ import { ajustesGuardados, inicioSemanaPago, type Ajuste } from "./control-envio
 import { cargarDeliverys } from "./datos-control";
 import { hoyPanama } from "@/lib/af4/fecha";
 import { nombreRepartidor, sumarDias } from "./panel-repartidor";
+import { sinPrueba } from "./practica";
 
 export interface LineaCosto {
   skuId: string | null;
@@ -195,7 +196,7 @@ export async function perdidasPorDescontar(supabase: SupabaseClient): Promise<Pe
     .order("fecha_despacho", { ascending: false })
     .limit(100);
   if (error) return null;
-  return ((data ?? []) as Record<string, unknown>[]).map((f) => ({
+  return sinPrueba((data ?? []) as Record<string, unknown>[]).map((f) => ({
     itemId: String(f.item_id),
     numero: String(f.numero_pedido ?? f.nombre ?? "").replace(/^#/, "") || "sin número",
     courier: (f.courier as string | null) ?? null,
