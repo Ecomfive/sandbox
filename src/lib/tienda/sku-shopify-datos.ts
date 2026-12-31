@@ -310,7 +310,8 @@ async function unirSinSku(supabase: SupabaseClient, tiendaId: string): Promise<{
   );
   const cuantas = new Map<number, number>();
   for (const v of vs) if (v.en_shopify) cuantas.set(Number(v.shopify_producto_id), (cuantas.get(Number(v.shopify_producto_id)) ?? 0) + 1);
-  const candidatas = vs.filter((v) => v.en_shopify && v.estado_shopify === "active" && !v.sku?.trim() && !v.sku_maestro_id && !v.no_fisico && !v.vinculado_por && cuantas.get(Number(v.shopify_producto_id)) === 1);
+  // También las que traen un SKU que no es de ningún producto nuestro (31 dic 2026, pedido de Jhokser: «con un SKU distinto»): ya pasaron por la unión por SKU y no calzaron. Un SKU de pack o combo no.
+  const candidatas = vs.filter((v) => v.en_shopify && v.estado_shopify === "active" && (!v.sku?.trim() || !/^(combo|packs?)\//i.test(v.sku.trim())) && !v.sku_maestro_id && !v.no_fisico && !v.vinculado_por && cuantas.get(Number(v.shopify_producto_id)) === 1);
   const vacio = { total: 0, porFoto: 0, porIA: 0, hechas: [] as UnionAutomatica[] };
   if (!candidatas.length) return vacio;
   const [skus, { componentes }] = await Promise.all([
@@ -348,12 +349,17 @@ async function unirSinSku(supabase: SupabaseClient, tiendaId: string): Promise<{
       continue;
     }
     const huella = v.foto_huella && v.foto_huella.length === 16 ? v.foto_huella : null;
-    const { seguro, paraIA } = buscarCandidatos(nombreVariante({ productoTitulo: v.producto_titulo, varianteTitulo: v.variante_titulo }).replace(" · ", " "), huella, catalogoFotos);
+    const { seguro, probable, paraIA } = buscarCandidatos(nombreVariante({ productoTitulo: v.producto_titulo, varianteTitulo: v.variante_titulo }).replace(" · ", " "), huella, catalogoFotos);
     if (seguro) {
       if (await unir(v, seguro, "foto")) {
         cuenta.total++;
         cuenta.porFoto++;
       }
+      continue;
+    }
+    // Un solo producto comparte las palabras raras del título y la medida (31 dic 2026): se une y queda en «Unidos solos» para revisarlo.
+    if (probable) {
+      if (await unir(v, probable, "palabras")) cuenta.total++;
       continue;
     }
     const huellaDeLaFoto = `${huella ?? "-"}`;
@@ -439,7 +445,7 @@ export interface UnionAutomatica {
   codigo: string;
   productoNombre: string;
   /** Cómo se reconoció: el nombre igual, el nombre parecido con la foto, o la IA mirando las fotos. */
-  metodo: "nombre" | "foto" | "ia";
+  metodo: "nombre" | "foto" | "ia" | "palabras";
   en: number;
 }
 const MAX_UNIONES_GUARDADAS = 60;

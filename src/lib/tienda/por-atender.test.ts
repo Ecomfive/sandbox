@@ -185,6 +185,28 @@ test("soloCortesiaAlFinal: un «ok gracias» al final no pide respuesta; una pre
   assert.equal(soloCortesiaAlFinal([m(1, "cliente", "gracias"), m(2, "tienda", "de nada")]), false);
 });
 
+test("soloCortesiaAlFinal: también mira lo anterior al «gracias»: una consulta que solo respondió el bot sigue pendiente", async () => {
+  const { soloCortesiaAlFinal, consultaSinPersonaAntes, sueleSerConsulta } = await import("./por-atender");
+  const m = (id: number, de: "cliente" | "equipo" | "bot", texto: string, extra: Record<string, unknown> = {}) =>
+    ({ id, conversacionId: 1, de, tipo: "text", texto, estado: null, mediaUrl: null, mediaTipo: null, transcripcion: null, vistoEn: null, autor: null, ...extra }) as Parameters<typeof soloCortesiaAlFinal>[0][number];
+  const ana = { autor: "Ana", autorDesde: "sistema" };
+  // El cliente solo contestó datos al bot y dio las gracias: nada pendiente.
+  assert.equal(soloCortesiaAlFinal([m(1, "bot", "¿Me das un punto de referencia?"), m(2, "cliente", "Casa blanca cerca del mini súper"), m(3, "bot", "Listo, guardado"), m(4, "cliente", "Gracias")]), true);
+  // Preguntó algo, el bot contestó y dio las gracias: una persona tiene que verlo.
+  assert.equal(soloCortesiaAlFinal([m(1, "cliente", "¿Puedo cambiar la dirección?"), m(2, "bot", "Claro, dime la nueva"), m(3, "cliente", "Ok gracias")]), false);
+  assert.equal(soloCortesiaAlFinal([m(1, "cliente", "Mi pedido no me ha llegado"), m(2, "bot", "Va en camino"), m(3, "cliente", "Ok")]), false);
+  // Mandó una foto o un audio y el bot respondió: también.
+  assert.equal(soloCortesiaAlFinal([m(1, "cliente", "", { tipo: "image" }), m(2, "bot", "Recibido"), m(3, "cliente", "Gracias")]), false);
+  assert.equal(soloCortesiaAlFinal([m(1, "cliente", "Mi comprobante", { tipo: "image" }), m(2, "bot", "Recibido"), m(3, "cliente", "Gracias")]), false);
+  // Si una persona ya le respondió después de la consulta, lo de antes no cuenta.
+  assert.equal(soloCortesiaAlFinal([m(1, "cliente", "¿Cuándo llega?"), m(2, "equipo", "Mañana", ana), m(3, "cliente", "Ok gracias")]), true);
+  // Una consulta anterior a la última respuesta de una persona ya se atendió: tampoco se mira más atrás.
+  assert.equal(consultaSinPersonaAntes([m(1, "cliente", "¿Cuándo llega?"), m(2, "equipo", "Mañana", ana), m(3, "cliente", "Datos de mi casa"), m(4, "bot", "Guardado"), m(5, "cliente", "Gracias")]), false);
+  assert.equal(sueleSerConsulta("Casa chocolate con blanco cerca del mini súper"), false);
+  assert.equal(sueleSerConsulta("Quiero cambiar el color"), true);
+  assert.equal(sueleSerConsulta("cuanto cuesta el envio"), true);
+});
+
 test("decidirMarcarLeido: solo se marca lo que una persona atendió; lo del bot, una pregunta o una respuesta que no llegó, no", async () => {
   const { decidirMarcarLeido } = await import("./por-atender");
   const m = (id: number, de: "cliente" | "equipo" | "bot", texto: string, extra: Record<string, unknown> = {}) =>
