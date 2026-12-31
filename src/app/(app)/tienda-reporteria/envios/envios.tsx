@@ -91,7 +91,7 @@ export function EnviosReporteria({ pedidos, permisos, conCostos, prefactura, dos
       {dosVeces.length > 0 && (
         <details className="rounded-xl border border-border bg-card">
           <summary className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-4 text-sm font-medium ${anilloFoco}`}>
-            <span aria-hidden className="size-2 rounded-full bg-destructive" />
+            <span aria-hidden className="size-2 shrink-0 rounded-full bg-destructive" />
             {dosVeces.length} {dosVeces.length === 1 ? "guía cobrada" : "guías cobradas"} en dos prefacturas · {dinero(dosVeces.reduce((a, g) => a + g.valor, 0))} por revisar
           </summary>
           <div className="border-t border-border p-4">
