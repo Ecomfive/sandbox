@@ -6,6 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   conLoNuestro,
   conRemitentes,
+  esPlantilla,
   mensajesDeIcomfly,
   rellenarPlantilla,
   variablesDePlantilla,
@@ -156,7 +157,7 @@ export async function leerChat(
   const flujosPausados = estado?.flujos_pausados === true;
   // Lo que se escribió directo en iComfly por una persona (no desde aquí): se cruza con nuestros usuarios para ver quién fue. Solo se buscan los usuarios si hace falta.
   const conAutor = conLoNuestro(mensajes, nuestros);
-  const hayDeIcomfly = conAutor.some((m) => m.de === "equipo" && !m.autor && m.remitente);
+  const hayDeIcomfly = conAutor.some((m) => (m.de === "equipo" || (m.de === "bot" && esPlantilla(m))) && !m.autor && m.remitente);
   const conNombres = conRemitentes(conAutor, hayDeIcomfly ? await personasDelSistema(supabase) : []);
   return {
     conversacionId,
@@ -322,7 +323,8 @@ export async function anotarAutor(
     if (m.de === "cliente") return false;
     const fila = filas.get(m.id);
     if (!fila) return true;
-    return m.de === "equipo" && !fila.autor_nombre && !!fila.visto_en && Date.parse(fila.visto_en) >= desde;
+    // Una plantilla también: iComfly la marca como del bot aunque la mande una persona, y si otra lectura del chat la vio antes que este envío se quedaba sin su autor.
+    return (m.de === "equipo" || esPlantilla(m)) && !fila.autor_nombre && !!fila.visto_en && Date.parse(fila.visto_en) >= desde;
   });
   if (!nuevo) return;
   await supabase
