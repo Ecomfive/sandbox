@@ -5,9 +5,9 @@
 import { loQueLleva, primerNombre } from "./llamadas";
 import { plata } from "./panel-repartidor";
 
-export const TIENDAS_MENSAJE = ["Kenku", "Oferfy", "Nuvo", "ClickSi"] as const;
-export type TiendaMensaje = (typeof TIENDAS_MENSAJE)[number];
-export type PlantillasContacto = Partial<Record<TiendaMensaje, string>>;
+/** Las tiendas del Espacio 1. En otro espacio son las suyas (`listasDelEspacio().tiendas`). */
+export const TIENDAS_MENSAJE: readonly string[] = ["Kenku", "Oferfy", "Nuvo", "ClickSi"];
+export type PlantillasContacto = Partial<Record<string, string>>;
 export const LARGO_PLANTILLA = 600;
 
 /** Dónde se guardan (`ven_config`). */
@@ -25,7 +25,7 @@ export const DATOS_MENSAJE = [
 
 export const PLANTILLA_BASE = "Hola {cliente}, soy {delivery}, el delivery de {tienda}. Hoy le llevo su pedido #{pedido} ({producto}). {cobro} ¿A qué hora le queda bien recibirlo?";
 
-export const tiendaDeMensaje = (tienda: string | null | undefined): TiendaMensaje | null => TIENDAS_MENSAJE.find((t) => t.toUpperCase() === (tienda ?? "").trim().toUpperCase()) ?? null;
+export const tiendaDeMensaje = (tienda: string | null | undefined, tiendas: readonly string[] = TIENDAS_MENSAJE): string | null => tiendas.find((t) => t.toUpperCase() === (tienda ?? "").trim().toUpperCase()) ?? null;
 
 /** Limpia lo que escribió la persona: conserva los saltos de línea, sin espacios de más. */
 export const limpiarPlantilla = (v: unknown): string =>
@@ -40,10 +40,10 @@ export const limpiarPlantilla = (v: unknown): string =>
 /** Las marcas que no existen («{nombre}»): el cliente las vería tal cual. */
 export const marcasDesconocidas = (texto: string): string[] => [...new Set(texto.match(/\{[^{}\n]*\}/g) ?? [])].filter((m) => !DATOS_MENSAJE.some((d) => d.marca === m));
 
-export function leerPlantillas(valor: unknown): PlantillasContacto {
+export function leerPlantillas(valor: unknown, tiendas: readonly string[] = TIENDAS_MENSAJE): PlantillasContacto {
   const v = valor && typeof valor === "object" ? (valor as Record<string, unknown>) : {};
   const salida: PlantillasContacto = {};
-  for (const t of TIENDAS_MENSAJE) {
+  for (const t of tiendas) {
     const texto = typeof v[t] === "string" ? limpiarPlantilla(v[t]) : "";
     if (texto) salida[t] = texto;
   }
@@ -63,7 +63,7 @@ export interface DatosMensaje {
 
 /** El mensaje listo. Sin nombre del cliente, «Hola {cliente},» queda «Hola,». */
 export function mensajeContacto(plantillas: PlantillasContacto, d: DatosMensaje): string {
-  const tienda = tiendaDeMensaje(d.tienda);
+  const tienda = tiendaDeMensaje(d.tienda, Object.keys(plantillas));
   const datos: Record<string, string> = {
     "{cliente}": primerNombre(d.cliente),
     "{delivery}": d.delivery,

@@ -6,12 +6,12 @@ import { guardarMensajeContacto } from "@/app/(app)/despacho-ciudad/como-pagar-a
 import { Button } from "@/components/ui/button";
 import { fieldClass, labelClass } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
-import { DATOS_MENSAJE, LARGO_PLANTILLA, PLANTILLA_BASE, TIENDAS_MENSAJE, limpiarPlantilla, mensajeContacto, type PlantillasContacto, type TiendaMensaje } from "@/lib/despacho/mensajes-contacto";
+import { DATOS_MENSAJE, LARGO_PLANTILLA, PLANTILLA_BASE, limpiarPlantilla, mensajeContacto, type PlantillasContacto } from "@/lib/despacho/mensajes-contacto";
 
 const EJEMPLO = { cliente: "Ana", delivery: "Luis", numero: "1234", lineas: [{ nombre: "Crema", cantidad: 1 }], cobrar: 29.99 };
 
 /** Envíos Delivery › Cuentas de repartidores › WhatsApp al cliente (30 dic 2026, pedido de María José): el mensaje de cada tienda que la app deja escrito. */
-export function MensajesContacto({ plantillas }: { plantillas: PlantillasContacto }) {
+export function MensajesContacto({ plantillas, tiendas }: { plantillas: PlantillasContacto; tiendas: readonly string[] }) {
   return (
     <section className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
       <div className="flex flex-col gap-0.5">
@@ -20,7 +20,8 @@ export function MensajesContacto({ plantillas }: { plantillas: PlantillasContact
         <p className="m-0 text-xs text-muted-foreground">Se cambian solos: {DATOS_MENSAJE.map((d) => `${d.marca} ${d.que}`).join(" · ")}.</p>
       </div>
       <div className="grid gap-3 lg:grid-cols-2">
-        {TIENDAS_MENSAJE.map((t) => (
+        {tiendas.length === 0 && <p className="m-0 text-sm text-muted-foreground">Todavía no hay tiendas: al crear una, aquí sale su mensaje.</p>}
+        {tiendas.map((t) => (
           <FormMensaje key={t} tienda={t} guardado={plantillas[t] ?? ""} />
         ))}
       </div>
@@ -28,7 +29,7 @@ export function MensajesContacto({ plantillas }: { plantillas: PlantillasContact
   );
 }
 
-function FormMensaje({ tienda, guardado }: { tienda: TiendaMensaje; guardado: string }) {
+function FormMensaje({ tienda, guardado }: { tienda: string; guardado: string }) {
   const router = useRouter();
   const { mostrarToast } = useToast();
   const [pendiente, empezar] = useTransition();

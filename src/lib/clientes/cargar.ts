@@ -2,6 +2,7 @@
 // descarga en Excel. Solo lectura y sin datos personales; los permisos los decide quien llama.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { enFila } from "@/lib/supabase/en-fila";
 import { traerTodasConError } from "@/lib/supabase/paginar";
 import type { CalidadTelefono, TipoLlave } from "./identidad";
 import type { Cohorte, FilaFrecuencia, GastoMarketing, Plataforma, PuntoCurva, ResumenMes } from "./metricas";
@@ -40,7 +41,7 @@ export interface DatosClientes {
 }
 
 async function rpcTodas<T>(supabase: SupabaseClient, fn: string): Promise<{ data: T[] | null; error: unknown }> {
-  return traerTodasConError<T>((d, h) => supabase.rpc(fn).range(d, h));
+  return traerTodasConError<T>((d, h) => enFila(() => supabase.rpc(fn).range(d, h)));
 }
 
 export async function cargarClientes(supabase: SupabaseClient): Promise<DatosClientes | { error: string }> {

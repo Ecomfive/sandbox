@@ -3,6 +3,7 @@
 // los decide quien llama.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { enFila } from "@/lib/supabase/en-fila";
 import { CLAVE_SUPUESTOS_UE, filaUE, leerSupuestosUE, type FilaUE, type SupuestosUE } from "./unidad-economica";
 
 export const SIN_MIGRACION_UE = "Falta correr las migraciones 0933 y 0934 (unidad económica) en Supabase.";
@@ -26,7 +27,7 @@ export async function cargarSupuestosUE(supabase: SupabaseClient): Promise<{ sup
 }
 
 export async function cargarAgrupado(supabase: SupabaseClient, r: RangoUE, por: AgrupacionUE): Promise<FilaUE[] | { error: string }> {
-  const { data, error } = await supabase.rpc("fin_ue_agrupado", { p_desde: r.desde, p_hasta: r.hasta, p_unidades: r.unidades, p_por: por });
+  const { data, error } = await enFila(() => supabase.rpc("fin_ue_agrupado", { p_desde: r.desde, p_hasta: r.hasta, p_unidades: r.unidades, p_por: por }));
   if (error) {
     console.error("fin_ue_agrupado:", error.message);
     return { error: SIN_MIGRACION_UE };
@@ -56,13 +57,15 @@ export interface PedidoUE {
 }
 
 export async function cargarPedidos(supabase: SupabaseClient, r: RangoUE, limite = 500): Promise<PedidoUE[] | { error: string }> {
-  const { data, error } = await supabase.rpc("fin_ue_pedidos", {
-    p_desde: r.desde,
-    p_hasta: r.hasta,
-    p_unidades: r.unidades,
-    p_limite: limite,
-    p_solo_perdida: true,
-  });
+  const { data, error } = await enFila(() =>
+    supabase.rpc("fin_ue_pedidos", {
+      p_desde: r.desde,
+      p_hasta: r.hasta,
+      p_unidades: r.unidades,
+      p_limite: limite,
+      p_solo_perdida: true,
+    }),
+  );
   if (error) {
     console.error("fin_ue_pedidos:", error.message);
     return { error: SIN_MIGRACION_UE };

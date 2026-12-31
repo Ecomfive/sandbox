@@ -3,9 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { getUsuarioActual } from "@/lib/auth";
 import { registrarAuditoria } from "@/lib/auditoria";
-import { esGrupoPago, leerCuenta } from "@/lib/despacho/como-pagar";
+import { CUENTA_ESPACIO_NUEVO, esGrupoPago, leerCuenta } from "@/lib/despacho/como-pagar";
 import { BUCKET_COMO_PAGAR } from "@/lib/despacho/como-pagar-servidor";
+import { tiendasDeMensaje } from "@/lib/despacho/mensajes-contacto-servidor";
 import { CLAVE_PLANTILLAS, DATOS_MENSAJE, LARGO_PLANTILLA, leerPlantillas, limpiarPlantilla, marcasDesconocidas, tiendaDeMensaje } from "@/lib/despacho/mensajes-contacto";
+import { esEspacioPrincipal } from "@/lib/espacios/listas-servidor";
 import { esAdministrador } from "@/lib/permisos/acceso";
 import { esUuid } from "@/lib/seguridad/ruta-almacen";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -35,6 +37,7 @@ export async function guardarCuentaPago(grupo: string, datos: FormData): Promise
   const supabase = createServiceClient();
   const { data: actual, error: eLeer } = await supabase.from("despacho_como_pagar").select("id, qr_ruta").eq("grupo", grupo).maybeSingle();
   if (eLeer) return { error: SIN_MIGRACION };
+  const deInicio = (await esEspacioPrincipal()) ? undefined : CUENTA_ESPACIO_NUEVO;
   const c = leerCuenta(grupo, {
     nombre: datos.get("nombre"),
     yappy: datos.get("yappy") === "on",
@@ -44,7 +47,7 @@ export async function guardarCuentaPago(grupo: string, datos: FormData): Promise
     numero: datos.get("numero"),
     titular: datos.get("titular"),
     aviso: datos.get("aviso"),
-  });
+  }, deInicio);
   let qrRuta = (actual?.qr_ruta as string | null) ?? null;
   const archivo = datos.get("qr");
   if (archivo instanceof File && archivo.size > 0) {
@@ -85,7 +88,8 @@ export async function guardarCuentaPago(grupo: string, datos: FormData): Promise
 export async function guardarMensajeContacto(tienda: string, texto: string): Promise<Resultado> {
   const admin = await exigirAdministrador();
   if (!admin) return { error: "Solo un administrador cambia los mensajes de la app." };
-  const cual = tiendaDeMensaje(tienda);
+  const tiendas = await tiendasDeMensaje();
+  const cual = tiendaDeMensaje(tienda, tiendas);
   if (!cual) return { error: "Tienda no válida." };
   if (String(texto ?? "").length > LARGO_PLANTILLA) return { error: `El mensaje pasa de ${LARGO_PLANTILLA} letras.` };
   const limpio = limpiarPlantilla(texto);
@@ -94,7 +98,7 @@ export async function guardarMensajeContacto(tienda: string, texto: string): Pro
   const supabase = createServiceClient();
   const { data, error: eLeer } = await supabase.from("ven_config").select("valor").eq("clave", CLAVE_PLANTILLAS).maybeSingle();
   if (eLeer) return { error: "No se pudo guardar. Vuelve a probar." };
-  const antes = leerPlantillas(data?.valor);
+  const antes = leerPlantillas(data?.valor, tiendas);
   const valor = { ...antes, [cual]: limpio };
   const { error } = await supabase.from("ven_config").upsert({ clave: CLAVE_PLANTILLAS, valor, actualizado_en: new Date().toISOString() }, { onConflict: "clave" });
   if (error) return { error: "No se pudo guardar. Vuelve a probar." };

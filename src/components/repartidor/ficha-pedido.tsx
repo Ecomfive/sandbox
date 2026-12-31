@@ -840,7 +840,7 @@ export function FichaPedidoRepartidor({
         {/* «Cómo pagar» de la tienda del pedido (28 dic 2026, pedido de María José): el QR de Yappy y la cuenta, para mostrárselos al cliente. */}
         {!pagado && pedido.seccion !== "entregados" && !(tipo && !(cobrar > 0)) && (
           <Link
-            href={`${base}/como-pagar?g=${pedido.grupoPago}&volver=${encodeURIComponent(`${base}/pedido/${pedido.itemId}`)}`}
+            href={`${base}/como-pagar?${pedido.grupoPago ? `g=${pedido.grupoPago}&` : ""}volver=${encodeURIComponent(`${base}/pedido/${pedido.itemId}`)}`}
             className="flex min-h-11 items-center justify-center gap-2 rounded-[10px] border border-primario bg-white text-sm font-bold text-[#5b2386] no-underline"
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

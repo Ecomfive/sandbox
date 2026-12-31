@@ -46,7 +46,7 @@ export function ComoPagar({ cuentas, inicial, volver }: { cuentas: CuentaConQr[]
       </header>
 
       <div className="flex flex-1 flex-col gap-3 p-3.5">
-        <div role="tablist" aria-label="Tienda" className="grid grid-cols-3 gap-2">
+        <div role="tablist" aria-label="Tienda" className={cuentas.length > 1 ? "grid grid-cols-3 gap-2" : "hidden"}>
           {cuentas.map((x) => (
             <button
               key={x.grupo}

@@ -52,7 +52,8 @@ export interface PedidoRuta {
   /** Las formas de pago que le salen en este pedido (28 dic 2026: Nuvo sin Yappy; MiPOS solo a quien tiene punto de venta, nunca en ClickSi). */
   formas: FormaPago[];
   /** Con qué cuenta cobra (pantalla «Cómo pagar»). */
-  grupoPago: GrupoPago;
+  /** Sin él, la app tiene una sola cuenta para todas las tiendas. */
+  grupoPago: GrupoPago | null;
   /** Una entrega con dos o más pedidos («150317 / 150514»): cada pedido con su tienda, lo que se cobra y sus productos. null con un solo pedido. */
   pedidosEntrega: PedidoDeEntrega[] | null;
   /** Un fallido con evidencia: si Despacho lo aprobó (se paga), no lo aprobó (con el motivo) o falta (null en `revision`). Sin la migración 1245, null. */
@@ -273,7 +274,7 @@ export async function cargarRuta(supabase: SupabaseClient, cuenta: CuentaReparti
       notaEquipo: orden ? (notaDe.get(orden) ?? null) : null,
       reprogramadoPara: reprogramado.get(f.itemId) ?? null,
       formas: formasDelPedido(f.tienda, { yappy: cuentas[grupoDeTienda(f.tienda)].yappy, usaMipos }),
-      grupoPago: grupoDeTienda(f.tienda),
+      grupoPago: cuentasPago.grupos.length > 1 ? grupoDeTienda(f.tienda) : null,
       pedidosEntrega: pedidosDeEntrega(f.itemId, f.tienda),
       revisionFallido:
         revisiones && (f.estado ?? "").toUpperCase() === "FALLIDO" && f.comprobantes > 0

@@ -3,7 +3,8 @@
 // Solo servidor.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { CUENTAS_BASE, GRUPOS_PAGO, esGrupoPago, leerCuenta, type CuentaPago, type GrupoPago } from "./como-pagar";
+import { esEspacioPrincipal } from "@/lib/espacios/listas-servidor";
+import { CUENTA_ESPACIO_NUEVO, GRUPO_ESPACIO_NUEVO, GRUPOS_PAGO, cuentasDeInicio, esGrupoPago, leerCuenta, type CuentaPago, type GrupoPago } from "./como-pagar";
 import { nombreRepartidor } from "./panel-repartidor";
 
 export const BUCKET_COMO_PAGAR = "despacho-comprobantes";
@@ -11,6 +12,8 @@ export const COLUMNAS_COMO_PAGAR = "grupo, nombre, yappy, yappy_usuario, qr_ruta
 
 export interface CuentasPago {
   cuentas: Record<GrupoPago, CuentaPago>;
+  /** Los que se muestran: los tres del Espacio 1; en otro espacio, uno solo para todas sus tiendas. */
+  grupos: GrupoPago[];
   /** Sin la migración 1244: se ven las de siempre y no se pueden cambiar. */
   faltaMigracion: boolean;
   actualizado: { en: string; por: string | null } | null;
@@ -18,17 +21,19 @@ export interface CuentasPago {
 
 /** Las cuentas de cada grupo de tiendas. */
 export async function cargarCuentasPago(supabase: SupabaseClient): Promise<CuentasPago> {
-  const { data, error } = await supabase.from("despacho_como_pagar").select(COLUMNAS_COMO_PAGAR);
-  const cuentas = { ...CUENTAS_BASE };
-  if (error) return { cuentas, faltaMigracion: true, actualizado: null };
+  const [principal, { data, error }] = await Promise.all([esEspacioPrincipal(), supabase.from("despacho_como_pagar").select(COLUMNAS_COMO_PAGAR)]);
+  const cuentas = cuentasDeInicio(principal);
+  const grupos = principal ? GRUPOS_PAGO : [GRUPO_ESPACIO_NUEVO];
+  if (error) return { cuentas, grupos, faltaMigracion: true, actualizado: null };
   let actualizado: CuentasPago["actualizado"] = null;
   for (const r of (data ?? []) as Record<string, unknown>[]) {
-    if (!esGrupoPago(r.grupo)) continue;
-    cuentas[r.grupo] = leerCuenta(r.grupo, r);
+    if (!esGrupoPago(r.grupo) || !grupos.includes(r.grupo)) continue;
+    if (principal) cuentas[r.grupo] = leerCuenta(r.grupo, r);
+    else for (const g of GRUPOS_PAGO) cuentas[g] = leerCuenta(r.grupo, r, CUENTA_ESPACIO_NUEVO);
     const en = String(r.actualizado_en ?? "");
     if (en && (!actualizado || en > actualizado.en)) actualizado = { en, por: (r.actualizado_por_nombre as string | null) ?? null };
   }
-  return { cuentas, faltaMigracion: false, actualizado };
+  return { cuentas, grupos, faltaMigracion: false, actualizado };
 }
 
 /** La dirección de la imagen del QR para mostrarla: un archivo del sistema tal cual; uno subido, con enlace firmado por una hora. */
@@ -42,8 +47,8 @@ export async function urlDelQr(supabase: SupabaseClient, ruta: string | null): P
 
 /** Las cuentas con la dirección de cada QR, para la pantalla «Cómo pagar». */
 export async function cuentasConQr(supabase: SupabaseClient): Promise<(CuentaPago & { qrUrl: string | null })[]> {
-  const { cuentas } = await cargarCuentasPago(supabase);
-  return Promise.all(GRUPOS_PAGO.map(async (g) => ({ ...cuentas[g], qrUrl: cuentas[g].yappy ? await urlDelQr(supabase, cuentas[g].qrRuta) : null })));
+  const { cuentas, grupos } = await cargarCuentasPago(supabase);
+  return Promise.all(grupos.map(async (g) => ({ ...cuentas[g], qrUrl: cuentas[g].yappy ? await urlDelQr(supabase, cuentas[g].qrRuta) : null })));
 }
 
 /**

@@ -42,6 +42,14 @@ export const CUENTAS_BASE: Record<GrupoPago, CuentaPago> = {
   clicksi: { grupo: "clicksi", nombre: "ClickSi", yappy: true, yappyUsuario: "@TiendasMRD", qrRuta: "publico:/deliveries/qr-clicksi.png", banco: null, tipoCuenta: null, numero: null, titular: null, aviso: null },
 };
 
+/** El único grupo de un espacio nuevo (30 dic 2026): sus clientes nunca ven la cuenta del Espacio 1. Vacía hasta que su administrador la llene. */
+export const GRUPO_ESPACIO_NUEVO: GrupoPago = "oferfy_kenku";
+export const CUENTA_ESPACIO_NUEVO: CuentaPago = { grupo: GRUPO_ESPACIO_NUEVO, nombre: "Tu tienda", yappy: true, yappyUsuario: null, qrRuta: null, banco: null, tipoCuenta: null, numero: null, titular: null, aviso: null };
+
+/** Lo que se muestra mientras no hay nada guardado: en el Espacio 1, lo de siempre; en otro, la cuenta vacía para todas sus tiendas. */
+export const cuentasDeInicio = (principal: boolean): Record<GrupoPago, CuentaPago> =>
+  principal ? { ...CUENTAS_BASE } : { oferfy_kenku: CUENTA_ESPACIO_NUEVO, nuvo: CUENTA_ESPACIO_NUEVO, clicksi: CUENTA_ESPACIO_NUEVO };
+
 /** El grupo de pago de una tienda («OFERFY» y «KENKU» → oferfy_kenku). Una tienda que no es de estas, con Oceans. */
 export function grupoDeTienda(tienda: string | null | undefined): GrupoPago {
   const t = (tienda ?? "").trim().toUpperCase();
@@ -80,8 +88,7 @@ const texto = (v: unknown, max: number) => {
 };
 
 /** Una fila de `despacho_como_pagar` (o lo que manda el formulario) ya limpia, sobre lo de siempre. */
-export function leerCuenta(grupo: GrupoPago, r: Record<string, unknown> | null | undefined): CuentaPago {
-  const base = CUENTAS_BASE[grupo];
+export function leerCuenta(grupo: GrupoPago, r: Record<string, unknown> | null | undefined, base: CuentaPago = CUENTAS_BASE[grupo]): CuentaPago {
   if (!r) return base;
   return {
     grupo,

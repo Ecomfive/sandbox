@@ -13,6 +13,10 @@ test("cada tienda usa la suya, aunque el nombre venga en mayúsculas", () => {
   assert.deepEqual(Object.keys(p).sort(), ["Kenku", "Nuvo"]);
   assert.equal(mensajeContacto(p, { ...D, tienda: "NUVO" }), "Hola Ana\nPedido 9001. Son $34.99 al recibir.");
   assert.equal(mensajeContacto(p, D), "Kenku: 9001");
+  // En otro espacio valen solo sus tiendas.
+  const otro = leerPlantillas({ "TIENDA NUEVA": "Pedido {pedido}", Kenku: "no" }, ["TIENDA NUEVA"]);
+  assert.deepEqual(Object.keys(otro), ["TIENDA NUEVA"]);
+  assert.equal(mensajeContacto(otro, { ...D, tienda: "Tienda Nueva" }), "Pedido 9001");
 });
 
 test("sin nombre no queda un hueco; pagado no pide cobro; en espera no dice nada del pago", () => {

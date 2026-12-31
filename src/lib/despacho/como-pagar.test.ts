@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CUENTAS_BASE, avisoDe, grupoDeTienda, leerCuenta, textoParaCompartir } from "./como-pagar";
+import { CUENTAS_BASE, CUENTA_ESPACIO_NUEVO, GRUPOS_PAGO, avisoDe, cuentasDeInicio, grupoDeTienda, leerCuenta, textoParaCompartir } from "./como-pagar";
 import { esNotaParaEntrega, formasDelPedido, formasEnTexto } from "./panel-repartidor";
 
 test("Cómo pagar: cada tienda con su cuenta", () => {
@@ -33,6 +33,17 @@ test("Cómo pagar: lo que edita Administración se limpia", () => {
   assert.equal(c.numero, "123");
   assert.equal(c.banco, null);
   assert.deepEqual(leerCuenta("nuvo", null), CUENTAS_BASE.nuvo);
+});
+
+test("Cómo pagar en un espacio nuevo: nunca sale una cuenta del Espacio 1", () => {
+  assert.deepEqual(cuentasDeInicio(true), CUENTAS_BASE);
+  const nuevas = cuentasDeInicio(false);
+  for (const g of GRUPOS_PAGO) {
+    const c = nuevas[g];
+    assert.deepEqual([c.yappyUsuario, c.qrRuta, c.banco, c.numero, c.titular], [null, null, null, null, null], g);
+  }
+  // Un formulario con el nombre vacío vuelve al nombre neutro, no al de una tienda del Espacio 1.
+  assert.equal(leerCuenta("oferfy_kenku", { nombre: "" }, CUENTA_ESPACIO_NUEVO).nombre, "Tu tienda");
 });
 
 test("formas de pago: Nuvo sin Yappy, MiPOS solo con punto de venta y nunca en ClickSi", () => {

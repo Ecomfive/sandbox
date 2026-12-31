@@ -193,8 +193,8 @@ const deDos = galleta(DOS, "dos@x.test");
 const donde = (c: string) => { const m = c.match(MARCA)!; return c.slice(Math.max(0, m.index! - 70), m.index! + 50).replace(/\s+/g, " "); };
 const esError = (r: { estado: number; cuerpo: string }) => r.estado === 0 || r.estado >= 500 || (r.estado === 200 && /__next_error__|data-dgst="\d+"|\$RX\("[^"]+","\d+/.test(r.cuerpo));
 
-// El cambio del día y el buscador de ciudades son públicos y van sin clave. A Monday sale una vez, con la clave que el propio espacio nuevo escribe en «conexiones».
-const PUBLICAS = ["open.er-api.com", "geocoding-api.open-meteo.com", ...(PARTE === "todo" ? ["api.monday.com"] : [])];
+// El cambio del día (también el del Banco Central de Venezuela) y el buscador de ciudades son públicos y van sin clave. A Monday sale una vez, con la clave que el propio espacio nuevo escribe en «conexiones».
+const PUBLICAS = ["open.er-api.com", "geocoding-api.open-meteo.com", "www.bcv.org.ve", ...(PARTE === "todo" ? ["api.monday.com"] : [])];
 const salidas = () => (existsSync(join(SALIDA, "salidas.log")) ? [...new Set(readFileSync(join(SALIDA, "salidas.log"), "utf8").trim().split("\n"))].filter((h) => h && !PUBLICAS.includes(h)) : []);
 let vistas: any[] = [], deApi: any[] = [];
 const errores = () => { const l = registro.join(""); return [...new Set(l.match(/sin espacio de trabajo[^\n]*/g) ?? [])]; };

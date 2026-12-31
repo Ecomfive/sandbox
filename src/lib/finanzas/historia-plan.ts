@@ -3,6 +3,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sumarMeses } from "@/lib/af4/fecha";
+import { enFila } from "@/lib/supabase/en-fila";
 
 const MESES_POR_TRAMO = 3;
 
@@ -22,7 +23,7 @@ export type HistoriaPlan = { data: Record<string, unknown>[]; error: null } | { 
 /** Si un tramo falla, falla todo: una historia con meses de menos daría un pronóstico equivocado. */
 export async function cargarHistoriaPlan(supabase: SupabaseClient, desde: string, hasta: string, unidades: string[] | null): Promise<HistoriaPlan> {
   const partes = await Promise.all(
-    tramosDeMeses(desde, hasta).map((t) => supabase.rpc("fin_plan_historia", { p_desde: t.desde, p_hasta: t.hasta, p_unidades: unidades })),
+    tramosDeMeses(desde, hasta).map((t) => enFila(() => supabase.rpc("fin_plan_historia", { p_desde: t.desde, p_hasta: t.hasta, p_unidades: unidades }))),
   );
   const mala = partes.find((p) => p.error);
   if (mala?.error) {
