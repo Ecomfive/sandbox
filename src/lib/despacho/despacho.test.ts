@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { despachoDeItem, faltaCompletar, sugerirMapeo } from "../monday/columnas";
-import { colorDe, diaIso, diaTexto, etiquetaLimpia, grupoDevolucion, grupoPorAsesores, rangoElegido, sinDuplicados, sumasGrupo, textoSobre, type FilaDespacho } from "./etiquetas";
+import { colorDe, diaIso, diaTexto, elegibles, ETIQUETAS, etiquetaLimpia, grupoDevolucion, grupoPorAsesores, rangoElegido, sinDuplicados, sumasGrupo, textoSobre, type FilaDespacho } from "./etiquetas";
 
 test("etiquetas: el nombre limpio corrige los errores de Monday y conserva lo desconocido", () => {
   assert.equal(etiquetaLimpia("courier", "DEIMIBLE CIUDAD"), "DEIMIBEL CIUDAD");
@@ -94,4 +94,12 @@ test("día o rango elegido para los cierres de los mensajeros", () => {
   assert.equal(rangoElegido("20/11/2026", "2026-11-21"), null);
   assert.equal(rangoElegido(undefined, "2026-11-21"), null);
   assert.deepEqual(rangoElegido("2026-11-20", "no"), { desde: "2026-11-20", hasta: "2026-11-20" });
+});
+
+test("un repartidor que ya no está no se elige, pero sus pedidos conservan nombre y color", () => {
+  const nombres = elegibles(ETIQUETAS.courier.opciones).map((o) => o.nombre);
+  assert.equal(nombres.includes("GILBERTO PARRA"), false);
+  assert.equal(nombres.length, ETIQUETAS.courier.opciones.length - 1);
+  assert.equal(etiquetaLimpia("courier", "GILBERTO    PARRA"), "GILBERTO PARRA");
+  assert.equal(colorDe("courier", "GILBERTO PARRA"), "#00c875");
 });

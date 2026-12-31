@@ -9,7 +9,7 @@ import { revalidatePath } from "next/cache";
 import { getUsuarioActual, requireAlgunModulo, requireModulo, requireModuloEscritura, type UsuarioActual } from "@/lib/auth";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { actualizarMondayAhora } from "@/lib/monday/actualizar-ahora";
-import { esColumnaEtiqueta, ETIQUETAS, etiquetasDe, GRUPOS_DEVOLUCION, grupoPorAsesores, type Columna } from "@/lib/despacho/etiquetas";
+import { elegibles, esColumnaEtiqueta, ETIQUETAS, etiquetasDe, GRUPOS_DEVOLUCION, grupoPorAsesores, type Columna } from "@/lib/despacho/etiquetas";
 import { enlazarOrden, esDesintegrado, grupoDeEstado, leerReglasEstado, unidadDeTexto, variantesPedido, type OrdenCandidata } from "@/lib/monday/columnas";
 import { sincronizarCambioEnMonday } from "@/lib/monday/escribir";
 import { archivosVisibles, copiarPendientes, type ArchivoVisible } from "@/lib/monday/comprobantes";
@@ -117,7 +117,7 @@ async function aplicarCambioCelda(itemId: string, campo: string, valor: string, 
   let nuevo: string | number | null;
   if (esColumnaEtiqueta(campo)) {
     const v = valor.trim();
-    if (v && !etiquetasDe(await listasDelEspacio())[campo].opciones.some((o) => o.nombre === v)) return { error: "Esa etiqueta no está en la lista." };
+    if (v && !elegibles(etiquetasDe(await listasDelEspacio())[campo].opciones).some((o) => o.nombre === v)) return { error: "Esa etiqueta no está en la lista." };
     const columna = ETIQUETA_A_COLUMNA[campo];
     titulo = ETIQUETAS[campo].titulo;
     antes = fila[columna];
@@ -305,7 +305,7 @@ export async function crearFila(clase: "ciudad" | "devolucion", destino: string,
   const usuario = await requireModuloEscritura(modulo(clase));
   if (clase === "ciudad" ? !esDia(destino) : !GRUPOS_DEVOLUCION.some((g) => g.nombre === destino)) return { error: "Destino no válido." };
   const etiquetas = etiquetasDe(await listasDelEspacio());
-  const courier = datos.courier && etiquetas.courier.opciones.some((o) => o.nombre === datos.courier) ? datos.courier : null;
+  const courier = datos.courier && elegibles(etiquetas.courier.opciones).some((o) => o.nombre === datos.courier) ? datos.courier : null;
   const tienda = datos.tienda && etiquetas.tienda.opciones.some((o) => o.nombre === datos.tienda) ? datos.tienda : null;
   const supabase = createServiceClient();
   // Con tiendas limitadas (17 nov 2026), la fila nueva tiene que ser de una de sus tiendas: se le pone su tienda para que la siga viendo.

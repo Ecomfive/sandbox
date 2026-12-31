@@ -1009,6 +1009,7 @@ export function TableroDespacho({
             const valor = menu.fila[VALOR_ETIQUETA[menu.col]] as string | null;
             // Pospuesto se elige como «Por devolver a bodega» y Desintegrado ya no se elige (sigue saliendo en lo viejo).
             if (menu.col === "estado" && !(ESTADOS_ELEGIBLES as readonly string[]).includes(o.nombre) && o.nombre !== valor) return null;
+            if (o.retirado && o.nombre !== valor) return null;
             return (
               <button
                 key={o.nombre}
