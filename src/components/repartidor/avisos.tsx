@@ -6,6 +6,7 @@ import { entenderAviso } from "@/app/repartidor/actions";
 import { useToast } from "@/components/ui/toast";
 import { textoAviso } from "@/lib/despacho/avisos-repartidor";
 import type { AvisoRepartidor } from "@/lib/despacho/avisos-repartidor-servidor";
+import { PastillaTienda } from "./piezas";
 import { useVistaPanel } from "./vista";
 
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("es-PA", { hour: "numeric", minute: "2-digit", timeZone: "America/Panama" });
@@ -43,7 +44,7 @@ export function AvisosRepartidor({ avisos }: { avisos: AvisoRepartidor[] }) {
             <span className="text-base font-extrabold tracking-wide text-[#18181b]">{t.grande}</span>
             <span className="text-[13px] font-semibold">
               #{a.numero ?? "—"}
-              {a.tienda ? ` · ${a.tienda}` : ""}
+              {a.tienda && <> <PastillaTienda tienda={a.tienda} /></>}
             </span>
             <span className="text-[13px] text-[#3f3f46]">{t.texto}</span>
             <button type="button" disabled={guardando} onClick={() => entendido(a.id)} className="boton-neon mt-1 min-h-11 rounded-xl text-[15px] font-semibold text-white disabled:opacity-50">

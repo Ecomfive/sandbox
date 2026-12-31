@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useListasEspacio } from "@/components/espacio-contexto";
 import type { PedidoPrecio } from "@/lib/despacho/otro-precio";
-import { plata, primerDiaVisible } from "@/lib/despacho/panel-repartidor";
+import { plata, primerDiaVisible, tipoReparto } from "@/lib/despacho/panel-repartidor";
+import { claveTienda, colorTienda } from "@/lib/despacho/tiendas-app";
 import { consultaDia } from "./consulta-dia";
 import { useVistaPanel } from "./vista";
 
@@ -78,18 +79,16 @@ export function SelectorDia({ dia, hoy, ficha = null, ruta = "" }: { dia: string
   );
 }
 
-/** El color de cada tienda (31 dic 2026, pedido de María José: que se reconozca de un vistazo): Oferfy verde, Kenku azul, Nuvo negro y ClickSi amarillo. Solo en el Espacio 1. */
-const COLOR_TIENDA: Record<string, string> = {
-  OFERFY: "bg-[#15803d] text-white",
-  KENKU: "bg-[#1d4ed8] text-white",
-  NUVO: "bg-black text-white",
-  CLICKSI: "bg-[#facc15] text-[#18181b]",
-};
-
+/** El nombre de la tienda en su color (31 dic 2026, pedido de María José): así en toda la app. Los colores, en `tiendas-app.ts`. */
 export function PastillaTienda({ tienda }: { tienda: string | null }) {
   const { principal } = useListasEspacio();
-  const t = (tienda ?? "").trim().toUpperCase();
-  return <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${(principal && COLOR_TIENDA[t]) || "bg-primario-suave text-[#5b2386]"}`}>{t || "SIN TIENDA"}</span>;
+  return <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] leading-[1.35] font-bold ${colorTienda(tienda, principal)}`}>{claveTienda(tienda) || "SIN TIENDA"}</span>;
+}
+
+/** «RETIRO», «CAMBIO» o «COMPLEMENTO» en rojo, en la lista de Mi ruta: se ve sin abrir el pedido. */
+export function PastillaReparto({ formaPago }: { formaPago: string | null }) {
+  const tipo = tipoReparto(formaPago);
+  return tipo ? <span className="rounded-full bg-[#be123c] px-2 py-0.5 text-[11px] font-bold text-white">{tipo}</span> : null;
 }
 
 /** Cómo va «El cliente dice otro precio», junto a la tienda (31 dic 2026): en revisión o la respuesta de atención al cliente, sin abrir el pedido. */
@@ -159,7 +158,7 @@ export function PastillaEstado({ estado, formaPago = null }: { estado: string | 
     e === "ENTREGADO"
       ? [
           // Los mismos nombres que ve Despacho (29 dic 2026): un cambio, retiro o complemento dice lo que se hizo.
-          ({ CAMBIO: "Cambio entregado", RETIRO: "Retiro hecho", COMPLEMENTO: "Complemento entregado", "PREVIO PAGO": "Entregado" } as Record<string, string>)[(formaPago ?? "").trim().toUpperCase()] ?? "Entregado · por acreditar",
+          ({ CAMBIO: "Cambio entregado", RETIRO: "Retiro realizado", COMPLEMENTO: "Complemento entregado", "PREVIO PAGO": "Entregado" } as Record<string, string>)[(formaPago ?? "").trim().toUpperCase()] ?? "Entregado · por acreditar",
           "bg-[#dcfce7] text-[#15803d]",
         ]
       : e === "FALLIDO"

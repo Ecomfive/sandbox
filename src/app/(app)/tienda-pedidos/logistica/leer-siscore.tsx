@@ -48,6 +48,7 @@ export function LeerSiscore({
   iniciar = false,
   automatico = true,
   ocultarGuia = false,
+  destacado = false,
 }: {
   ultima: string | null;
   tiendaId: string | null;
@@ -58,6 +59,8 @@ export function LeerSiscore({
   automatico?: boolean;
   /** Oculta el desplegable inferior de instalar extensión (cuando el contenedor ya ofrece su propia guía desplegable). */
   ocultarGuia?: boolean;
+  /** El botón en morado (Pedidos de tienda: se pulsa mañana, tarde y noche). */
+  destacado?: boolean;
 }) {
   const router = useRouter();
   const [estado, setEstado] = useState<{ texto: string; tipo: "info" | "mal" | "bien" } | null>(null);
@@ -282,7 +285,7 @@ export function LeerSiscore({
         ) : (
           ultima && <span className="text-muted-foreground">Servientrega{tiendaNombre ? ` de ${tiendaNombre}` : ""} leído {ultima}</span>
         )}
-        <Button type="button" variant="secondary" onClick={() => void leer(false)} disabled={leyendo || !!mismaTienda}>
+        <Button type="button" variant={destacado ? "primary" : "secondary"} onClick={() => void leer(false)} disabled={leyendo || !!mismaTienda}>
           {leyendo ? "Leyendo…" : mismaTienda ? `Leyendo… ${pct(mismaTienda.hechos, mismaTienda.total)} %` : "Actualizar Servientrega"}
         </Button>
       </div>

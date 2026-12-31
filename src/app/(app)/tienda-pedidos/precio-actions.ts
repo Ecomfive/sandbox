@@ -31,13 +31,13 @@ export interface PrecioPorAprobar {
 
 const vivo = (estado: unknown) => !estado || estado === "RECOLECTADO";
 
-/** Los pedidos de precio que esperan respuesta, de las tiendas que se miran y que la persona puede ver. Sin la migración 1259, ninguno. */
+/** Los pedidos de precio que esperan respuesta, de las tiendas que se miran y que la persona puede ver. Uno sin tienda (los del usuario de prueba) lo ve quien ve todas. Sin la migración 1259, ninguno. */
 export async function preciosPorAprobar(unidades: string[]): Promise<{ precios: PrecioPorAprobar[]; puedeResponder: boolean } | { error: string }> {
   const usuario = await getUsuarioActual();
   if (!usuario || !usuario.modulos.includes(MODULO)) return { error: "Sin acceso." };
   const permitidas = await cargarTiendasPermitidas();
   const mias = new Set((Array.isArray(unidades) ? unidades : []).filter((u) => typeof u === "string" && /^[0-9a-f-]{36}$/i.test(u) && puedeVerUnidad(permitidas, u)));
-  if (!mias.size) return { precios: [], puedeResponder: false };
+  if (!mias.size && permitidas !== null) return { precios: [], puedeResponder: false };
   const supabase = createServiceClient();
   const { data, error } = await supabase
     .from("mon_despachos")
@@ -55,7 +55,7 @@ export async function preciosPorAprobar(unidades: string[]): Promise<{ precios: 
   for (const f of filas) {
     const o = f.precio_orden_id ? ordenDe.get(String(f.precio_orden_id)) : undefined;
     const unidad = String(o?.unidad_id ?? f.unidad_id ?? "");
-    if (!mias.has(unidad)) continue;
+    if (unidad ? !mias.has(unidad) : permitidas !== null) continue;
     const ruta = String(f.precio_foto ?? "").replace(/^storage:/, "");
     const firmado = ruta ? await supabase.storage.from(BUCKET).createSignedUrl(ruta, 60 * 60) : null;
     precios.push({

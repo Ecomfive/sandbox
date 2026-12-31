@@ -58,6 +58,38 @@ export function grupoDeTienda(tienda: string | null | undefined): GrupoPago {
   return "oferfy_kenku";
 }
 
+/** Un botón de «Cómo pagar»: una tienda (con su color) y la cuenta a la que cobra. */
+export interface OpcionPago {
+  tienda: string;
+  titulo: string;
+  grupo: GrupoPago;
+}
+export const TIENDAS_PAGO: OpcionPago[] = [
+  { tienda: "OFERFY", titulo: "Oferfy", grupo: "oferfy_kenku" },
+  { tienda: "KENKU", titulo: "Kenku", grupo: "oferfy_kenku" },
+  { tienda: "NUVO", titulo: "Nuvo", grupo: "nuvo" },
+  { tienda: "CLICKSI", titulo: "ClickSi", grupo: "clicksi" },
+];
+
+/** Las tiendas de `?t=`: «KENKU» o, en una entrega con varios pedidos, «KENKU,NUVO». Vacío = no dice ninguna conocida. */
+export function tiendasDeConsulta(t: unknown): string[] {
+  const pedidas = typeof t === "string" ? t.toUpperCase().split(",").map((x) => x.trim()) : [];
+  return TIENDAS_PAGO.map((x) => x.tienda).filter((x) => pedidas.includes(x));
+}
+
+/**
+ * Los botones de «Cómo pagar» (31 dic 2026, pedido de María José): desde el menú, una por tienda; desde un pedido, solo la de ese pedido, para que nadie
+ * cobre, por ejemplo, un Yappy en Nuvo. Con una sola cuenta (otro espacio) o una tienda sin cuenta propia, la cuenta del pedido.
+ */
+export function opcionesDePago(cuentas: readonly Pick<CuentaPago, "grupo" | "nombre">[], delPedido: { tiendas: string[]; grupo: GrupoPago } | null): OpcionPago[] {
+  const deCuenta = (c: Pick<CuentaPago, "grupo" | "nombre">): OpcionPago => ({ tienda: "", titulo: c.nombre, grupo: c.grupo });
+  if (cuentas.length <= 1) return cuentas.map(deCuenta);
+  const todas = TIENDAS_PAGO.filter((x) => cuentas.some((c) => c.grupo === x.grupo));
+  if (!delPedido) return todas;
+  const suyas = todas.filter((x) => delPedido.tiendas.includes(x.tienda));
+  return suyas.length ? suyas : cuentas.filter((c) => c.grupo === delPedido.grupo).map(deCuenta);
+}
+
 /** Si se le puede cobrar con el punto de venta de Oceans: en todas menos ClickSi, que es otra empresa. */
 export const cobraConPuntoDeVenta = (grupo: GrupoPago): boolean => grupo !== "clicksi";
 

@@ -4,7 +4,7 @@ import type { SemanaGuardada } from "@/lib/despacho/datos-control";
 import type { ComprobantePago } from "@/lib/despacho/comprobantes-pago";
 import { plata } from "@/lib/despacho/panel-repartidor";
 import type { SemanaEnVivo } from "@/app/repartidor/pagos/datos";
-import { NavRepartidor } from "./piezas";
+import { NavRepartidor, PastillaTienda } from "./piezas";
 import { VinculoPagos } from "./vinculo-pagos";
 
 // App del delivery › Mis pagos (25 nov 2026, pantalla 3 del prototipo aprobado https://claude.ai/artifact/8mbjcbJGELtkGhvmpSdKhX): el cierre de la
@@ -24,7 +24,7 @@ function Tiendas({ r, principal }: { r: ResumenDelivery; principal: boolean }) {
       {tiendas.map(([t, m]) => (
         <span key={t} className="flex justify-between">
           <span>
-            {nombreTienda(t)}
+            <PastillaTienda tienda={nombreTienda(t)} />
             <DeMas texto={textoExtras(r.extras?.[t])} />
           </span>
           <b>{plata(m)}</b>
@@ -43,7 +43,7 @@ function Tiendas({ r, principal }: { r: ResumenDelivery; principal: boolean }) {
       {principal && (
         <span className="flex justify-between px-2.5">
           <span>
-            Te paga ClickSi
+            Te paga <PastillaTienda tienda="CLICKSI" />
             <DeMas texto={textoExtras(r.extras?.CLICKSI)} />
           </span>
           <b>{plata(r.clicksi)}</b>
@@ -67,7 +67,12 @@ function Fichas({ r }: { r: ResumenDelivery }) {
           <span>
             <b>{f.titulo}</b> · {f.asignados} pedido{f.asignados === 1 ? "" : "s"}
             <span className="block text-[11px] text-[#636363]">
-              {[...Object.entries(f.porTienda), ...(f.clicksi ? [["CLICKSI", f.clicksi] as const] : [])].map(([t, m]) => `${nombreTienda(t)} ${plata(m)}`).join(" · ") || "Todavía sin pedidos cerrados"}
+              {[...Object.entries(f.porTienda), ...(f.clicksi ? [["CLICKSI", f.clicksi] as const] : [])].map(([t, m]) => (
+                <span key={t} className="mt-0.5 mr-2 inline-flex items-center gap-1">
+                  <PastillaTienda tienda={nombreTienda(t)} /> {plata(m)}
+                </span>
+              ))}
+              {!Object.keys(f.porTienda).length && !f.clicksi && "Todavía sin pedidos cerrados"}
             </span>
           </span>
           <b>{plata(f.total)}</b>

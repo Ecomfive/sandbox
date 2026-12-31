@@ -31,3 +31,12 @@ test("la Reportería toma el precio aprobado del pedido que lo pidió", () => {
   assert.equal(ajusteDePrecio([fila], "o2"), null);
   assert.equal(ajusteDePrecio([{ ...fila, precio_estado: "no_aprobado" }], "o1"), null);
 });
+
+test("el aviso de otro precio le llega a los asesores de esa tienda; si no tiene, a quien ve todas", async () => {
+  const { aQuienAvisarPrecio } = await import("./otro-precio");
+  const kenku = "11111111-1111-4111-8111-111111111111";
+  const nuvo = "22222222-2222-4222-8222-222222222222";
+  const personas = [{ id: "supervisa", tiendas: null }, { id: "asesor-kenku", tiendas: [kenku] }, { id: "asesor-nuvo", tiendas: [nuvo] }];
+  assert.deepEqual(aQuienAvisarPrecio(personas, kenku), ["asesor-kenku"]);
+  assert.deepEqual(aQuienAvisarPrecio(personas, "33333333-3333-4333-8333-333333333333"), ["supervisa"]);
+});

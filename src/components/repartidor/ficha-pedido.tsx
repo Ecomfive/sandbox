@@ -7,7 +7,7 @@ import { entregarPedido, noEntregarPedido, pedirOtroPrecio } from "@/app/reparti
 import { useToast } from "@/components/ui/toast";
 import type { PedidoRuta } from "@/lib/despacho/datos-repartidor";
 import { conTexto, mensajeEnCamino, textoLlamada } from "@/lib/despacho/llamadas";
-import { FORMAS_PAGO, MOTIVOS, MOTIVOS_DEVOLVER, MOTIVO_FUERA_RUTA, MOTIVO_REPROGRAMO, PREVIO_PAGO, SIN_FECHA, formasEnTexto, instruccionesReparto, plata, tipoReparto, type FormaPago } from "@/lib/despacho/panel-repartidor";
+import { FORMAS_PAGO, MOTIVOS, MOTIVOS_DEVOLVER, MOTIVOS_RETIRO, MOTIVO_FUERA_RUTA, MOTIVO_REPROGRAMO, PREVIO_PAGO, SIN_FECHA, detalleReparto, formasEnTexto, instruccionesReparto, plata, tipoReparto, type FormaPago, type TipoReparto } from "@/lib/despacho/panel-repartidor";
 import { MOTIVOS_PARTE, type MotivoParte } from "@/lib/despacho/entrega-parcial";
 import { MOTIVOS_NO_RECOGIDO } from "@/lib/despacho/avisos-repartidor";
 import { AVISO_PRACTICA } from "@/lib/despacho/practica";
@@ -35,14 +35,43 @@ function pedirUbicacion(): Promise<{ lat: number; lng: number } | null> {
   });
 }
 
-const textoEstado = (estado: string | null) => {
+const textoEstado = (estado: string | null, tipo: TipoReparto | null) => {
   const e = (estado ?? "").toUpperCase();
-  if (e === "RECOLECTADO") return "recolectado en bodega";
-  if (e === "ENTREGADO") return "entregado";
+  // En un retiro no se lleva nada: se busca donde el cliente.
+  if (e === "RECOLECTADO") return tipo === "RETIRO" ? "por retirar" : "recolectado en bodega";
+  if (e === "ENTREGADO") return tipo === "RETIRO" ? "retirado" : "entregado";
   if (e === "POSPUESTO") return "por devolver a bodega";
   if (e === "FALLIDO") return "fallido";
   return "en ruta";
 };
+
+/**
+ * «ES UN RETIRO · Retirar… · Cobrar…» (31 dic 2026, pedido de María José: el recuadro lila pasaba desapercibido). Rojo, grande y en negrita; sale como aviso al
+ * abrir la ficha y se queda arriba. Lo que Despacho no escribió se dice, no se adivina.
+ */
+function AvisoReparto({ pedido, tipo }: { pedido: PedidoRuta; tipo: TipoReparto }) {
+  const { retirar, entregar } = detalleReparto(pedido.comentario);
+  const nota = !retirar && !entregar ? instruccionesReparto(pedido.comentario) : null;
+  const lleva = pedido.productos.length ? ` (el pedido es: ${pedido.productos.join(", ")})` : "";
+  const falta = nota ? null : `pregunta a Despacho${lleva}`;
+  const lineas: [string, string | null][] =
+    tipo === "RETIRO" ? [["Retirar", retirar ?? falta]] : tipo === "CAMBIO" ? [["Entregar", entregar ?? falta], ["Recibir", retirar ?? (nota ? null : "pregunta a Despacho")]] : [["Entregar", entregar ?? falta]];
+  const cobrar = pedido.porCobrar;
+  return (
+    <section role="alert" className="flex flex-col gap-1 rounded-[14px] bg-[#be123c] px-4 py-3.5 font-bold text-white">
+      <span className="text-[24px] leading-tight font-extrabold">ES UN {tipo}</span>
+      {nota && <span className="text-[17px] leading-snug whitespace-pre-line">{nota}</span>}
+      {lineas.map(([que, texto]) => texto && (
+        <span key={que} className="text-[17px] leading-snug">
+          {que}: {texto}
+        </span>
+      ))}
+      <span className="text-[17px] leading-snug">
+        {pedido.prepago === "todo" || cobrar === 0 ? "No cobras nada" : cobrar === null ? "Cobrar al cliente: Despacho no puso el monto, pregunta" : `Cobrar al cliente ${plata(cobrar)}`}
+      </span>
+    </section>
+  );
+}
 
 /** Cerrar (×) de las hojas. */
 function Cerrar({ alCerrar }: { alCerrar: () => void }) {
@@ -195,7 +224,7 @@ function HojaOtroPrecio({ pedido, alCerrar }: { pedido: PedidoRuta; alCerrar: ()
         <div className="flex flex-col">
           <b className="text-lg">¿Qué precio le dieron?</b>
           <span className="text-xs text-[#636363]">
-            #{pedido.numero} · en el sistema {plata(enSistema)}
+            #{pedido.numero} <PastillaTienda tienda={pedido.tienda} /> en el sistema {plata(enSistema)}
           </span>
         </div>
         <Cerrar alCerrar={alCerrar} />
@@ -206,7 +235,7 @@ function HojaOtroPrecio({ pedido, alCerrar }: { pedido: PedidoRuta; alCerrar: ()
           {opciones.map((p) => (
             <label key={p.ordenId} className={`flex min-h-11 items-center gap-2.5 rounded-[10px] border px-3 text-sm ${orden === p.ordenId ? "border-primario bg-primario-suave" : "border-[#e3e3e3]"}`}>
               <input type="radio" name="orden-precio" checked={orden === p.ordenId} onChange={() => setOrden(p.ordenId)} />
-              #{p.numero} · {p.tiendaTitulo} · {plata(p.cobrar)}
+              #{p.numero} <PastillaTienda tienda={p.tiendaTitulo} /> {plata(p.cobrar)}
             </label>
           ))}
         </fieldset>
@@ -237,7 +266,10 @@ function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRut
   const pagado = pedido.prepago === "todo";
   // Un cambio, retiro o complemento sin nada que cobrar (28 dic 2026): se entrega sin elegir cómo pagó.
   const tipo = tipoReparto(pedido.formaPago);
-  const sinCobro = !pagado && !!tipo && !((pedido.porCobrar ?? 0) > 0);
+  // Si Despacho no puso el monto (31 dic 2026), se pregunta si cobró algo: el envío o la diferencia no se quedan sin anotar.
+  const preguntaCobro = !pagado && !!tipo && pedido.porCobrar === null;
+  const [cobro, setCobro] = useState<"si" | "no" | null>(null);
+  const sinCobro = !pagado && !!tipo && !((pedido.porCobrar ?? 0) > 0) && cobro !== "si";
   const [monto, setMonto] = useState(pedido.porCobrar !== null ? pedido.porCobrar.toFixed(2) : "");
   const [foto, setFoto] = useState<File | null>(null);
   const [comentario, setComentario] = useState("");
@@ -245,7 +277,9 @@ function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRut
   const [enviando, setEnviando] = useState(false);
   // Cambio o retiro (29 dic 2026, App 6): «¿Te lo entregó?» el producto anterior. Sí, con su foto; no, con el motivo.
   const recoge = tipo === "CAMBIO" || tipo === "RETIRO";
-  const [recogido, setRecogido] = useState<"si" | "no" | null>(null);
+  // En un retiro, «Retiro realizado» ya dice que lo tiene; si no se lo entregó, es «Fallido» (31 dic 2026, pedido de María José).
+  const esRetiro = tipo === "RETIRO";
+  const [recogido, setRecogido] = useState<"si" | "no" | null>(esRetiro ? "si" : null);
   const [fotoRecogido, setFotoRecogido] = useState<File | null>(null);
   const [motivoRecogido, setMotivoRecogido] = useState("");
   const [otroRecogido, setOtroRecogido] = useState("");
@@ -278,6 +312,7 @@ function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRut
       if (recogido === "no" && !motivoRecogido) return mostrarToast("Dinos por qué no te lo entregó.", "destructive");
       if (recogido === "no" && motivoRecogido === "Otro" && otroRecogido.trim().length < 4) return mostrarToast("Escribe por qué no te lo entregó.", "destructive");
     }
+    if (preguntaCobro && !cobro) return mostrarToast("Dinos si le cobraste algo al cliente.", "destructive");
     if (juntos && modo === "parte") {
       if (!quedo.length) return mostrarToast("Marca lo que entregaste. Si no entregaste ninguno, usa «No se entregó».", "destructive");
       if (quedo.length === juntos.length) return mostrarToast("Marcaste todos: elige «Entregué todo».", "destructive");
@@ -330,7 +365,7 @@ function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRut
       }
       const r = await entregarPedido(pedido.itemId, d);
       if (r.error) return mostrarToast(r.error, "destructive");
-      mostrarToast(juntos && modo === "parte" ? "Guardado: entregado en parte. Trae lo que no se quedó y entrégalo a Despacho." : `#${pedido.numero} entregado.`);
+      mostrarToast(juntos && modo === "parte" ? "Guardado: entregado en parte. Trae lo que no se quedó y entrégalo a Despacho." : esRetiro ? `#${pedido.numero}: retiro realizado. Entrega el producto a Despacho.` : `#${pedido.numero} entregado.`);
       router.push(volver);
       router.refresh();
     } catch {
@@ -344,9 +379,9 @@ function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRut
     <div className="flex flex-col gap-3.5">
       <div className="flex items-center justify-between">
         <div className="flex flex-col">
-          <b className="text-lg">Entregar #{pedido.numero}</b>
+          <b className="text-lg">{esRetiro ? "Retiro" : "Entregar"} #{pedido.numero}</b>
           <span className="text-xs text-[#636363]">
-            {(pedido.tienda ?? "Sin tienda").toUpperCase()} · {pedido.cliente?.corregimiento?.trim() || "Sin zona"} · {pagado ? "no cobrar" : `por cobrar ${plata(pedido.porCobrar)}`}
+            <PastillaTienda tienda={pedido.tienda} /> {pedido.cliente?.corregimiento?.trim() || "Sin zona"} · {pagado ? "no cobrar" : tipo && pedido.porCobrar === null ? "sin monto" : `por cobrar ${plata(pedido.porCobrar)}`}
           </span>
         </div>
         <Cerrar alCerrar={alCerrar} />
@@ -354,8 +389,8 @@ function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRut
 
       {recoge && (
         <section aria-label="El producto anterior" className="flex flex-col gap-2 rounded-xl border border-[#e3e3e3] p-3">
-          <span className="text-xs font-semibold text-[#3f3f46]">El producto anterior: ¿te lo entregó?</span>
-          <div className="grid grid-cols-2 gap-2">
+          <span className="text-xs font-semibold text-[#3f3f46]">{esRetiro ? "Foto del producto que retiraste" : "El producto anterior: ¿te lo entregó?"}</span>
+          <div className={esRetiro ? "hidden" : "grid grid-cols-2 gap-2"}>
             {(["si", "no"] as const).map((r) => (
               <button
                 key={r}
@@ -371,7 +406,7 @@ function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRut
           {recogido === "si" && (
             <>
               <Foto id="foto-recogido" foto={fotoRecogido} alElegir={setFotoRecogido} texto="Foto del producto" tieneGuardadas={0} />
-              <span className="text-xs text-[#636363]">La foto te protege: muestra cómo lo recibiste. Entrégalo a Despacho al volver; si se pierde, se te descuenta el costo del producto.</span>
+              <span className="text-xs text-[#636363]">La foto te protege: muestra cómo lo recibiste. Entrégalo a Despacho al volver; si se pierde, se te descuenta el costo del producto.{esRetiro ? " Si el cliente no te lo entregó, cierra esto y marca «Fallido»." : ""}</span>
             </>
           )}
           {recogido === "no" && (
@@ -389,7 +424,7 @@ function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRut
                 </button>
               ))}
               {motivoRecogido === "Otro" && <input value={otroRecogido} onChange={(e) => setOtroRecogido(e.target.value)} maxLength={200} aria-label="Por qué no te lo entregó" className="min-h-10 rounded-[10px] border border-[#8a8a8a] px-2.5 text-sm" />}
-              <span className="text-xs text-[#636363]">Atención al cliente lo contacta. A ti se te paga el {tipo === "RETIRO" ? "retiro" : "cambio que entregaste"}.</span>
+              <span className="text-xs text-[#636363]">Atención al cliente lo contacta. A ti se te paga el cambio que entregaste.</span>
             </>
           )}
         </section>
@@ -422,7 +457,7 @@ function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRut
                   <li key={p.ordenId} className="flex flex-col gap-1.5 rounded-[10px] border border-[#e3e3e3] p-2.5">
                     <label className="flex items-center gap-2 text-[15px] font-semibold">
                       <input type="checkbox" checked={marcado} onChange={() => elegirParte("parte", marcado ? quedo.filter((x) => x !== p.ordenId) : [...quedo, p.ordenId])} className="size-5" />
-                      #{p.numero} · {p.tiendaTitulo}
+                      #{p.numero} <PastillaTienda tienda={p.tiendaTitulo} />
                       <span className="ml-auto text-sm">{p.pago === "todo" ? "pagado" : plata(p.cobrar)}</span>
                     </label>
                     {!marcado && (
@@ -461,12 +496,25 @@ function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRut
         </section>
       )}
 
-      {pagado || sinCobro ? (
+      {preguntaCobro && (
+        <section aria-label="Cobro" className="flex flex-col gap-2 rounded-xl border border-[#e3e3e3] p-3">
+          <span className="text-xs font-semibold text-[#3f3f46]">¿Le cobraste algo al cliente (el envío o la diferencia)?</span>
+          <div className="grid grid-cols-2 gap-2">
+            {(["si", "no"] as const).map((r) => (
+              <button key={r} type="button" aria-pressed={cobro === r} onClick={() => setCobro(r)} className={`min-h-12 rounded-xl px-2 text-[14px] font-semibold ${cobro === r ? "border-2 border-primario bg-primario-suave text-[#5b2386]" : "border border-[#e3e3e3] bg-white text-[#3f3f46]"}`}>
+                {r === "si" ? "Sí, le cobré" : "No le cobré nada"}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {preguntaCobro && cobro !== "si" ? null : pagado || sinCobro ? (
         <>
           <p className="m-0 rounded-xl border-2 border-primario bg-primario-suave px-3.5 py-3 text-[15px] font-semibold text-[#5b2386]">
             {pagado ? "No cobres nada: el cliente ya pagó este pedido." : `No cobras nada en este ${tipo!.toLowerCase()}.`}
           </p>
-          <div className="flex flex-col gap-1.5">
+          <div className={esRetiro ? "hidden" : "flex flex-col gap-1.5"}>
             <span className="text-xs font-semibold text-[#3f3f46]">Foto de la entrega (opcional)</span>
             <Foto id={`comprobante-${pedido.itemId}`} foto={foto} alElegir={setFoto} texto="Tomar o elegir foto" tieneGuardadas={pedido.comprobantes} />
           </div>
@@ -532,7 +580,7 @@ function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRut
       </label>
 
       <p className="m-0 rounded-[10px] bg-[#fafafa] px-2.5 py-2 text-xs text-[#636363]">
-        Se guardan solas la hora de la entrega y tu ubicación. En Envíos Delivery el pedido pasa a{" "}
+        Se guardan solas la hora {esRetiro ? "del retiro" : "de la entrega"} y tu ubicación. En Envíos Delivery el pedido pasa a{" "}
         <b>
           ENTREGADO · {tipo ?? (pagado ? PREVIO_PAGO : FORMAS_PAGO.find((f) => f.id === forma)!.etiqueta.toUpperCase())}{sinCobro ? "" : " · PAGADO"}
         </b>{" "}
@@ -540,7 +588,7 @@ function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRut
       </p>
 
       <button type="button" onClick={confirmar} disabled={enviando} className="min-h-[52px] rounded-xl bg-[#15803d] text-base font-bold text-white disabled:opacity-60">
-        {enviando ? "Guardando…" : "Confirmar entrega"}
+        {enviando ? "Guardando…" : esRetiro ? "Confirmar retiro realizado" : "Confirmar entrega"}
       </button>
     </div>
   );
@@ -557,7 +605,8 @@ function HojaNoEntregado({ pedido, inicial, fechas, volver, alCerrar }: { pedido
   const [motivo, setMotivoCrudo] = useState<string>(pedido.llamada?.resultado === "otro_dia" ? MOTIVO_REPROGRAMO : pedido.llamada?.resultado === "no_pidio" ? "No lo quiso" : inicial === "POSPUESTO" ? MOTIVOS_DEVOLVER[0] : MOTIVOS[0]);
   const setMotivo = setMotivoCrudo;
   const [donde, setDonde] = useState("");
-  const motivos: readonly string[] = tipo === "POSPUESTO" ? MOTIVOS_DEVOLVER : MOTIVOS;
+  const esRetiro = tipoReparto(pedido.formaPago) === "RETIRO";
+  const motivos: readonly string[] = tipo === "POSPUESTO" ? MOTIVOS_DEVOLVER : esRetiro ? MOTIVOS_RETIRO : MOTIVOS;
   const motivoValido = motivos.includes(motivo) ? motivo : motivos[0];
   const [fecha, setFecha] = useState(fechas[0]?.iso ?? "");
   const [otra, setOtra] = useState(false);
@@ -623,10 +672,9 @@ function HojaNoEntregado({ pedido, inicial, fechas, volver, alCerrar }: { pedido
     <div className="flex flex-col gap-3.5">
       <div className="flex items-center justify-between">
         <div className="flex min-w-0 flex-col">
-          <b className="text-lg">No se entregó #{pedido.numero}</b>
+          <b className="text-lg">{esRetiro ? "No se retiró" : "No se entregó"} #{pedido.numero}</b>
           <span className="truncate text-xs text-[#636363]">
-            {(pedido.tienda ?? "Sin tienda").toUpperCase()}
-            {producto ? ` · ${producto}` : ""}
+            <PastillaTienda tienda={pedido.tienda} /> {producto}
           </span>
         </div>
         <Cerrar alCerrar={alCerrar} />
@@ -739,7 +787,7 @@ function HojaNoEntregado({ pedido, inicial, fechas, volver, alCerrar }: { pedido
             Foto <span className="font-medium text-[#636363]">(opcional)</span>
           </span>
           <Foto id={`evidencia-${pedido.itemId}`} foto={foto} alElegir={setFoto} texto="Tomar o elegir foto" tieneGuardadas={pedido.comprobantes} />
-          <span className="text-xs text-[#636363]">Por devolver a bodega no se paga. Trae el paquete a Despacho al rendir cuentas.</span>
+          <span className="text-xs text-[#636363]">Por devolver a bodega no se paga. {esRetiro ? "El retiro queda para otro día." : "Trae el paquete a Despacho al rendir cuentas."}</span>
         </div>
       )}
 
@@ -756,6 +804,12 @@ function HojaNoEntregado({ pedido, inicial, fechas, volver, alCerrar }: { pedido
       </button>
     </div>
   );
+}
+
+/** Las tiendas a las que se les cobra en esta entrega («KENKU», o «KENKU,NUVO» si lleva pedidos de las dos), para que «Cómo pagar» muestre solo esas. */
+function tiendasDelCobro(pedido: PedidoRuta): string {
+  const porCobrar = (pedido.pedidosEntrega ?? []).filter((p) => p.pago !== "todo").map((p) => p.tiendaTitulo.toUpperCase());
+  return [...new Set(porCobrar.length ? porCobrar : [pedido.tiendaTitulo.toUpperCase()])].join(",");
 }
 
 /** La ficha del pedido (pantalla 2 del prototipo) con sus dos hojas. */
@@ -784,7 +838,8 @@ export function FichaPedidoRepartidor({
   const cobrar = pedido.porCobrar ?? 0;
   const pagado = pedido.prepago === "todo";
   const tipo = tipoReparto(pedido.formaPago);
-  const instrucciones = tipo ? instruccionesReparto(pedido.comentario) : null;
+  // El aviso del cambio o retiro sale encima apenas abre la ficha (31 dic 2026, pedido de María José).
+  const [aviso, setAviso] = useState(!!tipo && pedido.seccion === "ruta" && !marcar);
   const seccion = "text-[11px] font-semibold tracking-[0.04em] text-[#636363]";
 
   return (
@@ -798,17 +853,20 @@ export function FichaPedidoRepartidor({
         <div className="flex flex-1 flex-col">
           <b className="text-[17px]">#{pedido.numero}</b>
           <span className="flex items-center gap-1.5 text-xs text-[#636363]">
-            <PastillaTienda tienda={pedido.tienda} /> {textoEstado(pedido.estado)}
+            <PastillaTienda tienda={pedido.tienda} /> {textoEstado(pedido.estado, tipo)}
           </span>
         </div>
         <PastillaEstado estado={pedido.estado} formaPago={pedido.formaPago} />
       </header>
 
       <div className="flex flex-1 flex-col gap-3 p-3.5">
+        {/* Un reparto de Cambios y reembolsos (28 dic 2026): qué hay que retirar o entregar, siempre a la vista y en rojo. */}
+        {tipo && <AvisoReparto pedido={pedido} tipo={tipo} />}
+
         <section className="flex items-center justify-between rounded-2xl bg-primario px-4 py-3.5 text-white">
           <div className="flex flex-col gap-0.5">
-            <span className="text-xs opacity-90">{pagado ? "Ya está pagado" : pedido.seccion === "entregados" ? "Cobrado" : "Cobrar al entregar"}</span>
-            <b className="text-[28px] leading-tight">{pagado ? "No cobrar" : plata(pedido.seccion === "entregados" ? (pedido.cobrado ?? cobrar) : cobrar)}</b>
+            <span className="text-xs opacity-90">{pagado ? "Ya está pagado" : pedido.seccion === "entregados" ? "Cobrado" : tipo ? "Cobrar al cliente" : "Cobrar al entregar"}</span>
+            <b className="text-[28px] leading-tight">{pagado ? "No cobrar" : tipo && pedido.seccion !== "entregados" && pedido.porCobrar === null ? "Sin monto" : plata(pedido.seccion === "entregados" ? (pedido.cobrado ?? cobrar) : cobrar)}</b>
           </div>
           <span className="text-right text-xs opacity-95">
             {pagado ? (
@@ -819,6 +877,16 @@ export function FichaPedidoRepartidor({
               </>
             ) : pedido.seccion === "entregados" && pedido.formaPago ? (
               pedido.formaPago
+            ) : tipo ? (
+              <>
+                {{ RETIRO: "Retiro", CAMBIO: "Cambio", COMPLEMENTO: "Complemento" }[tipo]}
+                {cobrar > 0 && (
+                  <>
+                    <br />
+                    {formasEnTexto(pedido.formas)}
+                  </>
+                )}
+              </>
             ) : (
               <>
                 Contra entrega
@@ -843,18 +911,10 @@ export function FichaPedidoRepartidor({
           </div>
         )}
 
-        {/* Un reparto de Cambios y reembolsos (28 dic 2026): qué hay que retirar o entregar, siempre a la vista. */}
-        {tipo && (
-          <section className="flex flex-col gap-1 rounded-[14px] border-2 border-primario bg-primario-suave px-3.5 py-3">
-            <b className="text-[15px] text-[#5b2386]">{tipo === "CAMBIO" ? "Es un cambio" : tipo === "RETIRO" ? "Es un retiro" : "Es un complemento"}</b>
-            <span className="text-sm whitespace-pre-line text-[#3f3f46]">{instrucciones ?? "Pregunta a Despacho qué hay que retirar o entregar."}</span>
-          </section>
-        )}
-
         {/* «Cómo pagar» de la tienda del pedido (28 dic 2026, pedido de María José): el QR de Yappy y la cuenta, para mostrárselos al cliente. */}
-        {!pagado && pedido.seccion !== "entregados" && !(tipo && !(cobrar > 0)) && (
+        {!pagado && pedido.seccion !== "entregados" && !(tipo && pedido.porCobrar === 0) && (
           <Link
-            href={`${base}/como-pagar?${pedido.grupoPago ? `g=${pedido.grupoPago}&` : ""}volver=${encodeURIComponent(`${base}/pedido/${pedido.itemId}`)}`}
+            href={`${base}/como-pagar?${pedido.grupoPago ? `g=${pedido.grupoPago}&t=${encodeURIComponent(tiendasDelCobro(pedido))}&` : ""}volver=${encodeURIComponent(`${base}/pedido/${pedido.itemId}`)}`}
             className="flex min-h-11 items-center justify-center gap-2 rounded-[10px] border border-primario bg-white text-sm font-bold text-[#5b2386] no-underline"
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -920,14 +980,14 @@ export function FichaPedidoRepartidor({
 
         {/* La foto y las unidades de cada producto (4 dic 2026, pantalla 10 del prototipo): el delivery revisa que lleva lo correcto. */}
         <section className="flex flex-col gap-2.5 rounded-[14px] border border-[#e3e3e3] bg-white px-3.5 py-3">
-          <span className={seccion}>LLEVAS{pedido.pedidosEntrega ? ` · ${pedido.pedidosEntrega.length} PEDIDOS EN ESTA ENTREGA` : ""}</span>
+          <span className={seccion}>{tipo === "RETIRO" ? "EL PEDIDO DEL CLIENTE" : "LLEVAS"}{pedido.pedidosEntrega ? ` · ${pedido.pedidosEntrega.length} PEDIDOS EN ESTA ENTREGA` : ""}</span>
           {/* Una entrega con varios pedidos (28 dic 2026): cada pedido con su tienda, lo que se cobra y sus productos. */}
           {pedido.pedidosEntrega ? (
             pedido.pedidosEntrega.map((p) => (
               <div key={p.numero} className="flex flex-col gap-2 rounded-xl border border-[#dcc6f3] px-3 py-2.5">
                 <div className="flex items-baseline justify-between gap-2">
                   <b className="text-sm">
-                    #{p.numero} · {p.tiendaTitulo}
+                    #{p.numero} <PastillaTienda tienda={p.tiendaTitulo} />
                   </b>
                   <span className="text-sm font-bold text-[#5b2386]">{p.pago === "todo" ? "Ya pagado" : p.pago === "espera" ? "Pago en espera" : p.cobrar !== null ? `Cobrar ${plata(p.cobrar)}` : "Sin monto"}</span>
                 </div>
@@ -964,7 +1024,9 @@ export function FichaPedidoRepartidor({
             <span className="text-sm text-[#636363]">El pedido no tiene el detalle de productos en el sistema.</span>
           )}
           <span className="text-xs text-[#636363]">
-            {pedido.pedidosEntrega
+            {tipo === "RETIRO"
+              ? "Retira lo que dice el aviso rojo y tómale la foto."
+              : pedido.pedidosEntrega
               ? "Son varios pedidos: entrega todo y cobra el total."
               : pedido.lineas.reduce((t, l) => t + l.cantidad, 0) > 1
                 ? "Revisa que vayan todas las unidades en la bolsa."
@@ -1020,13 +1082,15 @@ export function FichaPedidoRepartidor({
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M5 12l5 5L20 7" />
           </svg>
-          Entregado
+          {tipo === "RETIRO" ? "Retiro realizado" : "Entregado"}
         </button>
         <button type="button" onClick={() => setHoja("POSPUESTO")} className="min-h-[48px] rounded-xl bg-[#b45309] text-sm font-bold text-white">
           Por devolver a bodega
+          {tipo === "RETIRO" && <span className="block text-[11px] font-medium">se pospone</span>}
         </button>
         <button type="button" onClick={() => setHoja("FALLIDO")} className="min-h-[48px] rounded-xl bg-[#be123c] text-sm font-bold text-white">
           Fallido
+          {tipo === "RETIRO" && <span className="block text-[11px] font-medium">el cliente no lo entregó</span>}
         </button>
       </div>
 
@@ -1041,6 +1105,16 @@ export function FichaPedidoRepartidor({
             if (seMarca && pedido.seccion === "ruta") setHoja(tipo);
           }}
         />
+      )}
+      {aviso && tipo && !hoja && (
+        <div role="dialog" aria-modal="true" aria-label={`Es un ${tipo.toLowerCase()}`} className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(24,24,27,0.6)] p-5">
+          <div className="flex w-full max-w-[390px] flex-col gap-3 rounded-[18px] bg-white p-3">
+            <AvisoReparto pedido={pedido} tipo={tipo} />
+            <button type="button" autoFocus onClick={() => setAviso(false)} className="min-h-[50px] rounded-xl border-2 border-[#be123c] bg-white text-base font-bold text-[#be123c]">
+              Entendido
+            </button>
+          </div>
+        </div>
       )}
       {hoja && (
         <div role="dialog" aria-modal="true" aria-label={hoja === "entregado" ? "Marcar entregado" : hoja === "precio" ? "El cliente dice otro precio" : "No se entregó"} className="fixed inset-0 z-50 flex justify-center bg-[rgba(24,24,27,0.45)]">

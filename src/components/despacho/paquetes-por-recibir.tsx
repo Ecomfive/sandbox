@@ -10,7 +10,7 @@ import { diaCorto, motivoDeFila } from "@/lib/despacho/reprogramados";
 import { marcarEntregaRevisada, marcarRecibidoBodega } from "@/app/(app)/despacho-ciudad/reprogramados-actions";
 import { costoPaqueteFaltante, marcarFaltaPaquete, recibirProductoReparto } from "@/app/(app)/despacho-ciudad/fichas-actions";
 import { DANOS, FALTA_PAQUETE, NO_LO_TRAJO, textoNoLoTrajo } from "@/lib/despacho/fichas-despacho";
-import { instruccionesReparto, tipoReparto } from "@/lib/despacho/panel-repartidor";
+import { formaCobrada, instruccionesReparto, tipoReparto } from "@/lib/despacho/panel-repartidor";
 
 const plata = (n: number) => `$${n.toFixed(2)}`;
 const botonChico = `min-h-8 rounded-md border border-border bg-card px-2.5 text-xs font-medium hover:bg-muted disabled:opacity-50 ${anilloFoco}`;
@@ -42,7 +42,7 @@ export function PaquetesPorRecibir({ filas, puedeEscribir, alMarcoMal }: { filas
   // Un paquete perdido (ficha C) ya no se espera.
   const porRecibir = vuelven.filter((f) => !f.recibidoBodega && f.faltaPaquete !== "perdido");
   const aReprogramados = vuelven.filter((f) => destino(f) === "Reprogramados").length;
-  const efectivo = filas.filter((f) => f.estado === "ENTREGADO" && /EFECTIVO/i.test(f.formaPago ?? "")).reduce((t, f) => t + (f.cobrado ?? 0), 0);
+  const efectivo = filas.filter((f) => f.estado === "ENTREGADO" && /EFECTIVO/i.test(formaCobrada(f.formaPago, f.comentario) ?? "")).reduce((t, f) => t + (f.cobrado ?? 0), 0);
   const ids = porRecibir.map((f) => f.itemId);
   const todos = ids.length > 0 && ids.every((id) => marcados.includes(id));
   const revisar = (itemId: string) =>

@@ -67,6 +67,8 @@ export function bloqueoPorPago(pago: "todo" | "parte" | "espera" | "sin_leer" | 
 
 /** Los motivos de un pospuesto o fallido, de lo que los repartidores anotan hoy en Envíos Delivery. */
 export const MOTIVOS = ["No responde", "Me deja en visto", "No está en casa", "No tiene dinero", "Pidió otra fecha", "No lo quiso", "Dirección incompleta", "Producto equivocado"] as const;
+/** Los de un retiro fallido (31 dic 2026): el cliente no entregó el producto. */
+export const MOTIVOS_RETIRO = ["No lo quiso entregar", "No lo tenía listo", "No responde", "Me deja en visto", "No está en casa", "Dirección incompleta"] as const;
 
 /**
  * Los motivos de «Por devolver a bodega» (29 dic 2026, pedido de María José; antes «Pospuesto»). «Reprogramó» pide la fecha y «Fuera de mi ruta» dónde
@@ -119,6 +121,27 @@ export function tipoReparto(formaPago: string | null | undefined): TipoReparto |
 /** Lo que hay que hacer en un cambio, retiro o complemento («CAMBIO: Retirar: … · Entregar: …» → «Retirar: … · Entregar: …»). */
 export const instruccionesReparto = (comentario: string | null | undefined) => (comentario ?? "").replace(/^\s*(CAMBIO|RETIRO|COMPLEMENTO)\s*:\s*/i, "").trim() || null;
 
+/** Qué se retira y qué se entrega, de «CAMBIO: Retirar: talla M · Entregar: talla L · Cobró…». Lo que no dice, vacío. */
+export function detalleReparto(comentario: string | null | undefined): { retirar: string | null; entregar: string | null } {
+  const t = comentario ?? "";
+  const de = (palabra: string) => t.match(new RegExp(`${palabra}:\\s*(.+?)(?=\\s+·\\s|$)`, "is"))?.[1].trim() || null;
+  return { retirar: de("Retirar"), entregar: de("Entregar") };
+}
+
+/** Lo que hay que retirar o entregar, para no perderlo al anotar otra cosa en el comentario (un retiro que se pospone sale otro día y se necesita). */
+export function instruccionesQueSeQuedan(formaPago: string | null | undefined, comentario: string | null | undefined): string | null {
+  const tipo = tipoReparto(formaPago);
+  const { retirar, entregar } = detalleReparto(comentario);
+  if (!tipo || (!retirar && !entregar)) return null;
+  return `${tipo}: ${[retirar && `Retirar: ${retirar}`, entregar && `Entregar: ${entregar}`].filter(Boolean).join(" · ")}`;
+}
+
+/** Cómo pagó el cliente: en un cambio, retiro o complemento la forma de pago dice el tipo de viaje, y cómo pagó va en el comentario («Cobró $5.00 por EFECTIVO»). */
+export function formaCobrada(formaPago: string | null | undefined, comentario: string | null | undefined): string | null {
+  if (!tipoReparto(formaPago)) return formaPago ?? null;
+  return [...(comentario ?? "").matchAll(/Cobró \$[\d.,]+ por ([\p{L}]+)/giu)].at(-1)?.[1] ?? formaPago ?? null;
+}
+
 const NOMBRES_FORMA: Record<string, string> = { EFECTIVO: "Efectivo", YAPPY: "Yappy", MIPOS: "Punto de venta", TRANSFERENCIA: "Transf." };
 
 /** La tienda como se lee en el panel («NUVO» → «Nuvo», «CLICKSI» → «ClickSi»). */
@@ -142,6 +165,8 @@ export interface FilaPanel {
   comprobantes: number;
   /** La propina que le dieron en ese pedido (de su comentario, `propinaDeFila`). */
   propina?: number;
+  /** En un cambio, retiro o complemento dice cómo pagó el cliente lo que se le cobró. */
+  comentario?: string | null;
 }
 
 /** Lo de cada tienda en el cierre (31 dic 2026, pedido de María José: además del total). */
@@ -233,8 +258,10 @@ export function resumenCierre(filas: FilaPanel[]): ResumenCierre {
     // Lo que el cliente ya pagó no pasó por el repartidor: cuenta como entrega (se le paga), pero no como plata cobrada ni le falta comprobante.
     if (f.prepago === "todo" || (formaNormal(f.formaPago) === PREVIO_PAGO && !(f.cobrado ?? 0))) continue;
     const monto = f.cobrado ?? f.porCobrar ?? 0;
+    // Un cambio, retiro o complemento sin cobro no es plata; con cobro (31 dic 2026), va a efectivo o a digital según cómo pagó el cliente.
+    if (tipoReparto(f.formaPago) && !monto) continue;
     const tienda = tituloTienda(f.tienda);
-    const forma = formaNormal(f.formaPago);
+    const forma = formaNormal(formaCobrada(f.formaPago, f.comentario));
     if (forma === "EFECTIVO" || !forma) {
       const e = efectivo.get(tienda) ?? { pedidos: 0, monto: 0 };
       e.pedidos++;

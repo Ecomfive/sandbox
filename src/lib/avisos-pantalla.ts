@@ -1,6 +1,8 @@
 // Avisos personales en pantalla (17 nov 2026, pedido de Hernán): algunos avisos «Para ti» (los de `notificaciones_usuario`) salen además como una tarjeta que aparece en cualquier página,
 // como el aviso de «Nuevo pedido», con lo principal y un botón que lleva a donde se gestiona. Lógica pura, con prueba.
 
+import { PREFIJO_PRECIO } from "./avisos-urgentes";
+
 /**
  * Qué tipos de aviso salen en pantalla. Solo los que alguien tiene que atender (no todos: las menciones, las tareas o los avisos de WhatsApp quedarían en un aviso constante). Para sumar uno,
  * agrega su tipo aquí.
@@ -16,6 +18,9 @@
  *    los intentos de ingreso frenados (`MOTIVOS_QUE_AVISAN`).
  */
 export const TIPOS_CON_AVISO_EN_PANTALLA: readonly string[] = ["llegada", "remision", "adelanto", "seguridad", "novedad", "sku_shopify", "ia_icomfly", "banco"];
+
+/** «El cliente muestra otro precio» (31 dic 2026, pedido de María José): es de tipo `tarea`, pero el delivery está en la puerta, así que sale en pantalla, en rojo y primero. */
+export const esAvisoDePrecio = (a: { titulo: string }): boolean => a.titulo.startsWith(PREFIJO_PRECIO);
 
 export const esAvisoDePantalla = (tipo: string): boolean => TIPOS_CON_AVISO_EN_PANTALLA.includes(tipo);
 
@@ -86,6 +91,19 @@ export function leerAvisosCerrados(guardado: string | null): string[] {
 /** Suma ids a los ya cerrados, sin repetir y con un tope (se quedan los más nuevos). */
 export function sumarAvisosCerrados(actuales: string[], nuevos: string[]): string[] {
   return [...new Set([...actuales, ...nuevos])].slice(-MAX_AVISOS_CERRADOS);
+}
+
+/**
+ * Las tarjetas que se ven después de una consulta: los precios ya respondidos se van solos, los nuevos entran siempre y primero, y lo demás ocupa los lugares
+ * que quedan (lo que no cabe, en `esperan`).
+ */
+export function acomodarTarjetas(actuales: AvisoEnPantalla[], cola: AvisoEnPantalla[], preciosVivos: ReadonlySet<string>): { tarjetas: AvisoEnPantalla[]; esperan: AvisoEnPantalla[] } {
+  const vivo = (a: AvisoEnPantalla) => !esAvisoDePrecio(a) || preciosVivos.has(a.id);
+  const todas = [...actuales, ...cola].filter(vivo);
+  const precios = todas.filter(esAvisoDePrecio);
+  const resto = todas.filter((a) => !esAvisoDePrecio(a));
+  const lugar = Math.max(0, MAX_TARJETAS - precios.length, actuales.filter((a) => !esAvisoDePrecio(a)).length);
+  return { tarjetas: [...precios, ...resto.slice(0, lugar)], esperan: resto.slice(lugar) };
 }
 
 /** De la lista, lo que no se cerró a mano. */

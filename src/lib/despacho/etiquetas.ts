@@ -258,7 +258,7 @@ export function etiquetasDe(l: ListasEspacio): typeof ETIQUETAS {
 
 /**
  * El nombre que se ve de un estado (29 dic 2026, pedido de María José). Mientras Monday siga conectado se guarda lo mismo de siempre: POSPUESTO se ve
- * «POR DEVOLVER A BODEGA», y un ENTREGADO de un cambio, retiro o complemento se ve «CAMBIO ENTREGADO», «RETIRO HECHO» o «COMPLEMENTO ENTREGADO».
+ * «POR DEVOLVER A BODEGA», y un ENTREGADO de un cambio, retiro o complemento se ve «CAMBIO ENTREGADO», «RETIRO REALIZADO» o «COMPLEMENTO ENTREGADO».
  */
 export function nombreEstado(estado: string | null | undefined, forma?: string | null): string {
   const e = String(estado ?? "");
@@ -266,7 +266,7 @@ export function nombreEstado(estado: string | null | undefined, forma?: string |
   if (e === "ENTREGADO") {
     const f = String(forma ?? "").toUpperCase();
     if (f === "CAMBIO") return "CAMBIO ENTREGADO";
-    if (f === "RETIRO") return "RETIRO HECHO";
+    if (f === "RETIRO") return "RETIRO REALIZADO";
     if (f === "COMPLEMENTO") return "COMPLEMENTO ENTREGADO";
   }
   return e;

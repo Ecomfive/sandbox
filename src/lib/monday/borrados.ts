@@ -12,6 +12,19 @@ export const DIAS_REVISION = 8;
 const POR_CONSULTA = 100;
 export const NOTA_BORRADO = "Archivada sola: Monday ya no tiene este ítem (se borró o se unió con otro)";
 
+export const NOTA_ARCHIVADO = "Archivada sola: Monday la tiene archivada y se quedó sin cerrar (el pedido siguió en otro ítem)";
+/** Los estados de una fila que todavía no se cerró. */
+const SIN_CERRAR: readonly string[] = ["", "RECOLECTADO"];
+
+/**
+ * Las filas de días pasados que Monday tiene archivadas y que el sistema seguía mostrando sin cerrar (31 dic 2026: a Deimibel le quedaron 43 «Recolectado» del
+ * 28 y el 29 que en Monday ya no se ven). Una cerrada (entregado, fallido, por devolver) nunca se toca: así se paga aunque en Monday archiven el mes. Tampoco lo de hoy.
+ */
+export function archivadosSinCerrar(filas: readonly { item_id: string; estado: string | null; fecha_despacho: string | null }[], devueltos: readonly ItemEstado[], hoy: string): string[] {
+  const archivados = new Set(devueltos.filter((i) => i.state === "archived").map((i) => String(i.id)));
+  return filas.filter((f) => archivados.has(String(f.item_id)) && !!f.fecha_despacho && f.fecha_despacho < hoy && SIN_CERRAR.includes((f.estado ?? "").trim().toUpperCase())).map((f) => String(f.item_id));
+}
+
 export interface ItemEstado {
   id: string;
   state: string | null;
@@ -49,18 +62,20 @@ export async function archivarBorradosEnMonday(supabase: SupabaseClient, limite:
   const desde = new Date(Date.parse(`${hoy}T12:00:00Z`) - DIAS_REVISION * 86_400_000).toISOString().slice(0, 10);
   const { data, error } = await supabase
     .from("mon_despachos")
-    .select("item_id, tablero_id, courier, fecha_despacho")
+    .select("item_id, tablero_id, courier, fecha_despacho, estado")
     .eq("origen", "monday")
     .is("archivado_en", null)
     .gte("fecha_despacho", desde)
     .limit(5000);
   if (error || !data?.length) return "";
-  const filas = data as { item_id: string; tablero_id: string | null; courier: string | null; fecha_despacho: string | null }[];
+  const filas = data as { item_id: string; tablero_id: string | null; courier: string | null; fecha_despacho: string | null; estado: string | null }[];
 
   // Lo de una semana ya enviada o firmada al delivery no se toca solo: se avisa en el resumen.
   const cerradas = await semanasCerradas(supabase, desde);
 
   const borrados: string[] = [];
+  const archivados = new Set<string>();
+  const porId = new Map(filas.map((f) => [String(f.item_id), f]));
   // Tablero por tablero: si la clave deja de ver un tablero, Monday no devuelve nada de él y no se archiva nada de ese tablero.
   const porTablero = new Map<string, string[]>();
   for (const f of filas) if (/^\d+$/.test(String(f.item_id))) porTablero.set(String(f.tablero_id), [...(porTablero.get(String(f.tablero_id)) ?? []), String(f.item_id)]);
@@ -72,10 +87,11 @@ export async function archivarBorradosEnMonday(supabase: SupabaseClient, limite:
       devueltos.push(...(json?.data?.items ?? []).map((x) => ({ id: String(x.id), state: x.state ?? null })));
     }
     borrados.push(...borradosEnMonday(ids, devueltos));
+    for (const id of archivadosSinCerrar(ids.map((x) => porId.get(x)!), devueltos, hoy)) archivados.add(id);
   }
+  borrados.push(...archivados);
   if (!borrados.length) return "";
 
-  const porId = new Map(filas.map((f) => [String(f.item_id), f]));
   const archivar = borrados.filter((id) => {
     const f = porId.get(id);
     return !(f?.courier && f.fecha_despacho && cerradas.has(`${f.courier}|${inicioSemanaPago(f.fecha_despacho)}`));
@@ -86,7 +102,7 @@ export async function archivarBorradosEnMonday(supabase: SupabaseClient, limite:
     const lote = archivar.slice(i, i + 200);
     const { error: e } = await supabase.from("mon_despachos").update({ archivado_en: ahora, orden_id: null }).in("item_id", lote).is("archivado_en", null);
     if (e) return `Filas borradas en Monday: no se pudieron archivar (${e.message}).`;
-    await supabase.from("despacho_actividad").insert(lote.map((item_id) => ({ item_id, texto: NOTA_BORRADO, autor_id: null, autor_nombre: "Sistema" })));
+    await supabase.from("despacho_actividad").insert(lote.map((item_id) => ({ item_id, texto: archivados.has(item_id) ? NOTA_ARCHIVADO : NOTA_BORRADO, autor_id: null, autor_nombre: "Sistema" })));
   }
   return [
     archivar.length ? `${archivar.length} fila${archivar.length === 1 ? "" : "s"} borrada${archivar.length === 1 ? "" : "s"} o unida${archivar.length === 1 ? "" : "s"} en Monday, archivada${archivar.length === 1 ? "" : "s"}.` : "",

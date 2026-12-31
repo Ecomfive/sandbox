@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CUENTAS_BASE, CUENTA_ESPACIO_NUEVO, GRUPOS_PAGO, avisoDe, cuentasDeInicio, grupoDeTienda, leerCuenta, textoParaCompartir } from "./como-pagar";
+import { CUENTAS_BASE, CUENTA_ESPACIO_NUEVO, GRUPOS_PAGO, avisoDe, cuentasDeInicio, grupoDeTienda, leerCuenta, opcionesDePago, textoParaCompartir, tiendasDeConsulta } from "./como-pagar";
+import { leerConsultaComoPagar } from "./como-pagar-pagina";
 import { esNotaParaEntrega, formasDelPedido, formasEnTexto } from "./panel-repartidor";
 
 test("Cómo pagar: cada tienda con su cuenta", () => {
@@ -14,6 +15,21 @@ test("Cómo pagar: cada tienda con su cuenta", () => {
   assert.equal(avisoDe(CUENTAS_BASE.oferfy_kenku), "¿El cliente no tiene Banco General? Pídele que haga ACH Express.");
   assert.equal(avisoDe({ banco: null, aviso: null }), null);
   assert.equal(avisoDe({ banco: "BAC", aviso: "  Otro aviso " }), "Otro aviso");
+});
+
+test("Cómo pagar: desde un pedido sale solo su tienda; desde el menú, todas", () => {
+  const cuentas = GRUPOS_PAGO.map((g) => CUENTAS_BASE[g]);
+  assert.deepEqual(opcionesDePago(cuentas, null).map((o) => o.titulo), ["Oferfy", "Kenku", "Nuvo", "ClickSi"]);
+  const de = (t: string, g: string) => opcionesDePago(cuentas, leerConsultaComoPagar({ t, g, volver: "/repartidor/pedido/1" }, "/repartidor").delPedido).map((o) => `${o.titulo}:${o.grupo}`);
+  assert.deepEqual(de("NUVO", "nuvo"), ["Nuvo:nuvo"]);
+  assert.deepEqual(de("KENKU", "oferfy_kenku"), ["Kenku:oferfy_kenku"]);
+  assert.deepEqual(de("NUVO,KENKU", "nuvo"), ["Kenku:oferfy_kenku", "Nuvo:nuvo"]);
+  assert.deepEqual(de("CALZADOS O.", "oferfy_kenku"), ["Oferfy y Kenku:oferfy_kenku"]);
+  assert.deepEqual(tiendasDeConsulta("<script>"), []);
+  assert.equal(leerConsultaComoPagar({}, "/repartidor").delPedido, null);
+  assert.equal(leerConsultaComoPagar({ volver: "https://otro.com" }, "/repartidor").volver, null);
+  // En otro espacio hay una sola cuenta: esa, venga de donde venga.
+  assert.deepEqual(opcionesDePago([CUENTA_ESPACIO_NUEVO], { tiendas: ["NUVO"], grupo: "nuvo" }).map((o) => o.titulo), ["Tu tienda"]);
 });
 
 test("Cómo pagar: el texto para WhatsApp", () => {

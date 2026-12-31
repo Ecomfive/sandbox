@@ -7,7 +7,7 @@ import { sonar } from "@/components/tienda/aviso-pedidos-nuevos";
 import { anilloFoco } from "@/components/ui/field";
 import { conPausaAlVolver } from "@/lib/consulta-con-pausa";
 import { RUTA_LISTA_PUERTO } from "@/lib/compras/llegadas-avisos";
-import { CLAVE_AVISOS_CERRADOS, juntarAvisosDePuerto, leerAvisosCerrados, MAX_TARJETAS, rutaInterna, sinCerrados, sinMostrar, sumarAvisosCerrados, type AvisoEnPantalla } from "@/lib/avisos-pantalla";
+import { CLAVE_AVISOS_CERRADOS, acomodarTarjetas, esAvisoDePrecio, juntarAvisosDePuerto, leerAvisosCerrados, MAX_TARJETAS, rutaInterna, sinCerrados, sinMostrar, sumarAvisosCerrados, type AvisoEnPantalla } from "@/lib/avisos-pantalla";
 import { leerDelServidor } from "@/lib/lecturas/leer";
 import { marcarAvisoLeido } from "@/lib/menciones-actions";
 import { CerrarIcon, NotificacionesIcon } from "@/lib/nav-icons";
@@ -58,14 +58,19 @@ export function AvisoPersonal() {
         const r = await leerDelServidor("avisos", desde.current);
         if (!vivo) return;
         desde.current = r.hasta;
+        // Un precio que ya se respondió se quita solo de la pantalla.
+        const vivos = r.preciosVivos ? new Set(r.preciosVivos) : null;
+        if (vivos) setTarjetas((actuales) => (actuales.some((t) => esAvisoDePrecio(t) && !vivos.has(t.id)) ? actuales.filter((t) => !esAvisoDePrecio(t) || vivos.has(t.id)) : actuales));
         const nuevos = sinCerrados(sinMostrar(r.avisos, vistos.current), new Set(cerradosEnNavegador()));
         if (!nuevos.length) return;
         for (const a of nuevos) vistos.current.add(a.id);
         cola.current = [...cola.current, ...juntarAvisosDePuerto(nuevos)];
+        const enCola = cola.current;
+        cola.current = [];
         setTarjetas((actuales) => {
-          const lugar = Math.max(0, MAX_TARJETAS - actuales.length);
-          const entran = cola.current.splice(0, lugar);
-          return [...actuales, ...entran];
+          const r2 = acomodarTarjetas(actuales, enCola, vivos ?? new Set([...actuales, ...enCola].map((t) => t.id)));
+          cola.current = r2.esperan;
+          return r2.tarjetas;
         });
         sonar();
         refrescarAhora.current();
@@ -118,6 +123,22 @@ export function AvisoPersonal() {
     <div aria-live="polite" className="fixed top-16 right-4 z-50 flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-2">
       {tarjetas.map((t) => {
         const desplegada = abierta === t.id;
+        if (esAvisoDePrecio(t))
+          return (
+            <div key={t.id} role="alert" className="flex flex-col gap-2 rounded-xl border-2 border-destructive bg-card p-3.5 shadow-lg">
+              <div className="flex items-start gap-2">
+                <span className="min-w-0 flex-1 text-base font-bold text-destructive">{t.titulo}</span>
+                <button type="button" aria-label={`Cerrar el aviso: ${t.titulo}`} onClick={() => cerrar(t)} className={`shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted ${anilloFoco}`}>
+                  <CerrarIcon className="h-4 w-4" />
+                </button>
+              </div>
+              {t.texto && <span className="text-sm">{t.texto}</span>}
+              {/* No se marca leído al abrirlo: el rojo se quita cuando alguien responde. */}
+              <Link href={rutaInterna(t.href)} onClick={() => quitar(t.id)} className={`rounded-md bg-destructive px-3 py-2.5 text-center text-sm font-bold text-white ${anilloFoco}`}>
+                Responder ahora
+              </Link>
+            </div>
+          );
         return (
           <div key={t.id} role="status" className="rounded-xl border border-primario/40 bg-card shadow-lg">
             <div className="flex items-start gap-3 px-3.5 py-3">

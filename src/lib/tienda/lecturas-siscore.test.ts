@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { diasQueCaben, extensionSinVentanas, HORAS_PARA_RECUPERAR, informeCortado, lecturaPorRecuperar, segundosRestantes, textoDeTiempo, VIVA_MS } from "./lecturas-siscore";
+import { diasQueCaben, extensionSinVentanas, HORAS_PARA_RECUPERAR, informeCortado, lecturaPorRecuperar, segundosRestantes, textoDeTiempo, turnosDeHoy, VIVA_MS } from "./lecturas-siscore";
 
 const ahora = Date.parse("2026-12-31T15:00:00Z");
 const hace = (ms: number) => new Date(ahora - ms).toISOString();
@@ -63,4 +63,13 @@ test("un informe con justo el tope y sin ventanas está cortado", () => {
   assert.equal(informeCortado(2985, 1), true);
   assert.equal(informeCortado(3000, 7), false);
   assert.equal(informeCortado(2400, null), false);
+});
+
+test("Servientrega de hoy: mañana, tarde y noche, con quién la leyó y cuál falta", () => {
+  // 7:46 y 14:10 en Panamá; la de anoche (23:00 del 30) no cuenta.
+  const lecturas = [{ fin: "2026-12-31T12:46:00Z", por: "Asesor" }, { fin: "2026-12-31T19:10:00Z", por: null }, { fin: "2026-12-31T04:00:00Z", por: "Otra persona" }];
+  assert.deepEqual(turnosDeHoy(lecturas, "2026-12-31T20:00:00Z").map((t) => [t.turno, t.en, t.falta]), [["Mañana", "2026-12-31T12:46:00Z", false], ["Tarde", "2026-12-31T19:10:00Z", false], ["Noche", null, false]]);
+  assert.deepEqual(turnosDeHoy([], "2026-12-31T20:00:00Z").map((t) => t.falta), [true, true, false]);
+  // Las 20:00 en Panamá ya son el día siguiente en UTC: sigue siendo la noche de hoy.
+  assert.equal(turnosDeHoy([{ fin: "2027-01-01T01:00:00Z", por: null }], "2027-01-01T02:00:00Z")[2].en, "2027-01-01T01:00:00Z");
 });

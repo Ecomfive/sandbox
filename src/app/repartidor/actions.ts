@@ -8,7 +8,7 @@ import { cargarRuta, pagoDeLaFila } from "@/lib/despacho/datos-repartidor";
 import { cuentaDeFicha } from "@/lib/despacho/fichas-cuenta";
 import { cargarFichas } from "@/lib/despacho/fichas-cuenta-servidor";
 import { rangoDespacho } from "@/lib/despacho/datos";
-import { FORMAS_PAGO, MOTIVOS, MOTIVOS_DEVOLVER, MOTIVO_FUERA_RUTA, MOTIVO_REPROGRAMO, PREVIO_PAGO, SIN_FECHA, TIENDAS_DEPOSITO_JUNTO, bloqueoPorPago, esFormaPago, formasDelPedido, puedeMarcar, sumarDias, tipoReparto } from "@/lib/despacho/panel-repartidor";
+import { FORMAS_PAGO, MOTIVOS, MOTIVOS_DEVOLVER, MOTIVOS_RETIRO, MOTIVO_FUERA_RUTA, MOTIVO_REPROGRAMO, PREVIO_PAGO, SIN_FECHA, TIENDAS_DEPOSITO_JUNTO, bloqueoPorPago, esFormaPago, formasDelPedido, instruccionesQueSeQuedan, puedeMarcar, sumarDias, tipoReparto } from "@/lib/despacho/panel-repartidor";
 import { grupoDeTienda } from "@/lib/despacho/como-pagar";
 import { porCobrarDe } from "@/lib/despacho/asignacion";
 import { motivoDevuelto, planParcial } from "@/lib/despacho/entrega-parcial";
@@ -456,7 +456,8 @@ export async function noEntregarPedido(itemId: string, datos: FormData): Promise
   const tipo = datos.get("tipo") === "FALLIDO" ? "FALLIDO" : "POSPUESTO";
   const motivo = String(datos.get("motivo") ?? "");
   // «Por devolver a bodega» (POSPUESTO por dentro, 29 dic 2026) tiene sus motivos; se aceptan también los de antes (una app sin actualizar).
-  if (!(MOTIVOS as readonly string[]).includes(motivo) && !(tipo === "POSPUESTO" && (MOTIVOS_DEVOLVER as readonly string[]).includes(motivo))) return { error: "Elige el motivo." };
+  const deRetiro = tipo === "FALLIDO" && tipoReparto(fila.forma_pago as string | null) === "RETIRO" && (MOTIVOS_RETIRO as readonly string[]).includes(motivo);
+  if (!deRetiro && !(MOTIVOS as readonly string[]).includes(motivo) && !(tipo === "POSPUESTO" && (MOTIVOS_DEVOLVER as readonly string[]).includes(motivo))) return { error: "Elige el motivo." };
   const donde = tipo === "POSPUESTO" && motivo === MOTIVO_FUERA_RUTA ? String(datos.get("donde") ?? "").replace(/\s+/g, " ").trim().slice(0, 120) : "";
   if (tipo === "POSPUESTO" && motivo === MOTIVO_FUERA_RUTA && !donde) return { error: "Escribe dónde es." };
   const comentarioCrudo = String(datos.get("comentario") ?? "").replace(/\s+/g, " ").trim().slice(0, 500);
@@ -484,12 +485,14 @@ export async function noEntregarPedido(itemId: string, datos: FormData): Promise
   const texto =
     [motivo, comentario && comentario !== motivo ? comentario : ""].filter(Boolean).join(" · ") +
     (tipo !== "POSPUESTO" ? "" : sinFecha ? " · sin fecha nueva: vuelve como devolución" : ` · pasa al ${fecha.slice(8, 10)}/${fecha.slice(5, 7)}`);
+  // En un cambio o retiro, lo que había que retirar o entregar se queda (31 dic 2026): si sale otro día, el delivery lo necesita.
+  const comentarioFila = [texto, instruccionesQueSeQuedan(fila.forma_pago as string | null, fila.comentario as string | null)].filter(Boolean).join(" · ").slice(0, 1000);
   const cambio = {
     ...sello(),
     ...ubicacion(datos),
     estado: tipo,
     estado_grupo: await estadoGrupo(supabase, tipo),
-    comentario: texto.slice(0, 1000),
+    comentario: comentarioFila,
     comprobantes: fotos.lista,
     reprogramado_para: tipo === "POSPUESTO" && !sinFecha ? fecha : null,
     ...sinCobro,
@@ -501,7 +504,7 @@ export async function noEntregarPedido(itemId: string, datos: FormData): Promise
   if (error) return { error: "No se pudo guardar. Vuelve a probar." };
   copiarAMonday(fila, cuenta, [
     ["estado", tipo],
-    ["comentario", texto.slice(0, 1000)],
+    ["comentario", comentarioFila],
     ...(corrige
       ? ([["cobrado", null], ["edo_pago", (sinCobro as { edo_pago?: string | null }).edo_pago ?? null], ...(formaViaje ? [] : [["forma_pago", null]])] as [string, string | number | null][])
       : []),
@@ -516,7 +519,7 @@ export async function noEntregarPedido(itemId: string, datos: FormData): Promise
 
 /**
  * Una llamada al cliente (4 dic 2026, «Planear mi día»): qué dijo. «Me espera» lleva la franja (o la hora exacta); «No contestó» vuelve a salir para
- * llamar en media hora. No cambia el estado del pedido: «Pide otro día» y «No lo pidió» se marcan después como Pospuesto o Fallido, como siempre.
+ * llamar en media hora. No cambia el estado del pedido: con «Pide otro día» la app llama después a `noEntregarPedido` con la fecha, y «No lo pidió» se marca Fallido.
  * Queda también en la actividad del pedido, que ve Soporte en Envíos Delivery.
  */
 export async function registrarLlamada(itemId: string, datos: FormData): Promise<Resultado> {

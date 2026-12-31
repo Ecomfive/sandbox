@@ -50,6 +50,33 @@ export function textoDeTiempo(segundos: number): string {
   return `más de ${Math.floor(minutos / 60)} h`;
 }
 
+// ── Mañana, tarde y noche (31 dic 2026, pedido de María José): un asesor de cada tienda actualiza Servientrega tres veces al día y se ve cuál falta ──
+
+export const TURNOS_SERVIENTREGA = ["Mañana", "Tarde", "Noche"] as const;
+/** Mañana hasta las 12:00, tarde hasta las 18:00 y noche después (hora de Panamá). */
+const turnoDe = (iso: string): number => {
+  const hora = new Date(Date.parse(iso) - 5 * 3_600_000).getUTCHours();
+  return hora < 12 ? 0 : hora < 18 ? 1 : 2;
+};
+
+export interface TurnoServientrega {
+  turno: (typeof TURNOS_SERVIENTREGA)[number];
+  /** La última lectura terminada de ese turno (ISO); null si no se ha hecho. */
+  en: string | null;
+  por: string | null;
+  /** Ya pasó (o es el de ahora) y no se ha leído. */
+  falta: boolean;
+}
+
+export function turnosDeHoy(lecturas: readonly { fin: string | null; por: string | null }[], ahora: string): TurnoServientrega[] {
+  const dia = (iso: string) => new Date(Date.parse(iso) - 5 * 3_600_000).toISOString().slice(0, 10);
+  const deHoy = lecturas.filter((l): l is { fin: string; por: string | null } => !!l.fin && dia(l.fin) === dia(ahora)).sort((a, b) => b.fin.localeCompare(a.fin));
+  return TURNOS_SERVIENTREGA.map((turno, i) => {
+    const l = deHoy.find((x) => turnoDe(x.fin) === i);
+    return { turno, en: l?.fin ?? null, por: l?.por ?? null, falta: !l && i <= turnoDe(ahora) };
+  });
+}
+
 // ── El informe de SISCORE se corta en 3000 guías (31 dic 2026) ──
 // Comprobado en la cuenta de Oferfy: el informe de 119 días devolvía exactamente 3000 guías, las más antiguas primero (del 3 de septiembre al 5 de diciembre), y no traía
 // ninguna de las 1.000 guías de después: justo las que están en ruta. Desde el 28 de diciembre la lectura pedía hasta 120 días para alcanzar una guía vieja sin cerrar y, desde

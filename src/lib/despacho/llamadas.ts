@@ -10,10 +10,11 @@ export type ResultadoLlamada = "espera" | "no_contesto" | "otro_dia" | "no_pidio
 export type Franja = "manana" | "mediodia" | "tarde" | "hora";
 
 export const RESULTADOS: readonly ResultadoLlamada[] = ["espera", "no_contesto", "otro_dia", "no_pidio"];
+/** Las horas de hoy. «En la mañana» y no «Mañana» (31 dic 2026, María José): «Me espera · mañana» se leía como el día siguiente. Para otro día está «Otro día». */
 export const FRANJAS: readonly { id: Exclude<Franja, "hora">; texto: string; minutos: number }[] = [
-  { id: "manana", texto: "Mañana", minutos: 9 * 60 },
-  { id: "mediodia", texto: "Mediodía", minutos: 12 * 60 },
-  { id: "tarde", texto: "Tarde", minutos: 15 * 60 },
+  { id: "manana", texto: "En la mañana", minutos: 9 * 60 },
+  { id: "mediodia", texto: "Al mediodía", minutos: 12 * 60 },
+  { id: "tarde", texto: "En la tarde", minutos: 15 * 60 },
 ];
 
 /** Cuánto espera un «No contestó» para volver a salir en la lista de llamadas. */
@@ -43,12 +44,12 @@ export function horaPanama(iso: string): string {
 }
 
 const textoFranja = (ll: Pick<LlamadaPedido, "franja" | "hora">) =>
-  ll.franja === "hora" && ll.hora ? ll.hora : (FRANJAS.find((f) => f.id === ll.franja)?.texto.toLowerCase() ?? "");
+  ll.franja === "hora" && ll.hora ? `a las ${ll.hora}` : (FRANJAS.find((f) => f.id === ll.franja)?.texto.toLowerCase() ?? "");
 
-/** Cómo quedó la llamada, en corto: «Me espera · tarde», «No contestó · 9:45», «Pide otro día», «No lo pidió». */
+/** Cómo quedó la llamada, en corto: «Me espera en la tarde», «No contestó · 9:45», «Pide otro día», «No lo pidió». */
 export function textoLlamada(ll: LlamadaPedido | null): string {
   if (!ll) return "Falta llamar";
-  if (ll.resultado === "espera") return ["Me espera", textoFranja(ll)].filter(Boolean).join(" · ");
+  if (ll.resultado === "espera") return ["Me espera", textoFranja(ll)].filter(Boolean).join(" ");
   if (ll.resultado === "no_contesto") return ll.volverA ? `No contestó · ${horaPanama(ll.volverA)}` : "No contestó";
   if (ll.resultado === "otro_dia") return "Pide otro día";
   return "No lo pidió";
