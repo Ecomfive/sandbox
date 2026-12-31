@@ -3,10 +3,13 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { InstalarExtension } from "@/components/extension/instalar-extension";
+import { BarraAvance } from "@/components/ui/barra-avance";
 import { Button } from "@/components/ui/button";
+import { ProgresoEstimado } from "@/components/ui/progreso-estimado";
 import { pedirExtension, type AvanceLector, type SesionDropi } from "@/lib/dropi-actualizar/extension";
 import type { ResultadoGuiasSolas } from "@/lib/tienda/guias-solas";
-import { avanceLecturaSiscore, empezarLecturaSiscore, fallarLecturaSiscore, lecturasSiscoreEnCurso, procesarLecturaSiscore, type LecturaEnCurso } from "./siscore-actions";
+import { segundosRestantes, textoDeTiempo, VERSION_INFORME_POR_VENTANAS } from "@/lib/tienda/lecturas-siscore";
+import { avanceLecturaSiscore, cargarGuiasNuevasSiscore, empezarLecturaSiscore, fallarLecturaSiscore, lecturasSiscoreEnCurso, ponerAlDiaLogistica, procesarLecturaSiscore, type LecturaEnCurso } from "./siscore-actions";
 import { AvisoExtensionVieja } from "@/components/extension/avisos-version";
 
 /** La versión de «Ecomfive · Dropi» que trae el lector de SISCORE. */
@@ -59,6 +62,8 @@ export function LeerSiscore({
   const router = useRouter();
   const [estado, setEstado] = useState<{ texto: string; tipo: "info" | "mal" | "bien" } | null>(null);
   const [leyendo, setLeyendo] = useState(false);
+  /** Lo que se está haciendo ahora, con su avance (31 dic 2026): una barra con lo hecho y cuánto falta, o la animación de un paso sin total. */
+  const [progreso, setProgreso] = useState<{ texto: string; hecho: number; total: number; unidad?: string; estimadoMs?: number } | null>(null);
   const [otras, setOtras] = useState<LecturaEnCurso[]>([]);
   /** La extensión es anterior a la que salta las guías cerradas: lee igual, pero lento (19 nov 2026). */
   const [lenta, setLenta] = useState<string | null>(null);
@@ -70,6 +75,7 @@ export function LeerSiscore({
     if (corriendo.current) return;
     corriendo.current = true;
     setLeyendo(true);
+    setProgreso(null);
     let id: string | null = null;
     try {
       setEstado({ texto: "Buscando la extensión «Ecomfive · Dropi»…", tipo: "info" });
@@ -92,47 +98,121 @@ export function LeerSiscore({
         if (!s.hay) throw new Error("No se inició sesión en SISCORE.");
       }
       // La lectura es de la tienda elegida: si la cuenta abierta en SISCORE es de otra, el servidor no la empieza y dice con qué cuenta entrar.
-      const r = await empezarLecturaSiscore(s.tienda, tiendaId);
+      const r = await empezarLecturaSiscore(s.tienda, tiendaId, hola.version);
       if ("error" in r) throw new Error(r.error);
       id = r.id;
       propia.current = r.id;
       const nombre = r.tienda ?? s.tienda ?? "la tienda";
       setEstado({ texto: textoAvance(nombre, 0, 0), tipo: "info" });
+      setProgreso({ texto: `Servientrega de ${nombre}: leyendo el informe de guías…`, hecho: 0, total: 0, estimadoMs: 45_000 });
       // `saltar`: las guías ya cerradas con su rastreo; la extensión 0.8.3 no las vuelve a rastrear (una anterior lo ignora y rastrea todas).
       await pedirExtension({ tipo: "lanzar", lector: "siscore", subida: r.subida, dias: { pedidos: r.dias, cartera: r.dias }, saltar: r.saltar }, 45000);
       let a: (AvanceLector & { hechos?: number }) | null = null;
-      // Hasta 30 minutos: una tienda con muchas guías (Oferfy, unas 1.400 en 75 días) tarda más que Kenku. Cada 6 segundos se guarda el avance.
-      for (let i = 0; i < 900; i++) {
+      // Sin tope de vueltas (31 dic 2026): una tienda grande (Oferfy) tarda varios minutos y, con esta pestaña tapada, Chrome frena sus temporizadores. Se espera
+      // hasta que la lectura termine, hasta 75 minutos, y solo se corta si dejó de avanzar. Cada 6 segundos se guarda el avance.
+      const empezo = Date.now();
+      let ultimoAvance = 0;
+      let inicioRastreo = 0;
+      let ultimoHecho = -1;
+      let ultimoCambio = Date.now();
+      for (;;) {
         await esperar(2000);
         a = await pedirExtension<(AvanceLector & { hechos?: number }) | null>({ tipo: "avance", lector: "siscore" }).catch(() => a);
         const hechos = a?.hechos ?? 0;
         const total = a?.productos ?? 0;
+        const ahora = Date.now();
+        if (a?.fase === "rastreo" && !inicioRastreo) inicioRastreo = ahora;
+        if (hechos !== ultimoHecho) {
+          ultimoHecho = hechos;
+          ultimoCambio = ahora;
+        }
+        const falta = inicioRastreo ? segundosRestantes(hechos, total, inicioRastreo, ahora) : null;
         setEstado({ texto: textoAvance(nombre, hechos, total), tipo: "info" });
-        if (i % 3 === 0 || a?.fin) await avanceLecturaSiscore(r.id, hechos, total).catch(() => null);
+        setProgreso(
+          a?.fase === "rastreo" && total > 0
+            ? { texto: `Servientrega de ${nombre}: leyendo el rastreo de cada guía${falta ? ` · faltan ${textoDeTiempo(falta)}` : ""}`, hecho: hechos, total, unidad: "guías" }
+            : { texto: `Servientrega de ${nombre}: leyendo el informe de guías…`, hecho: 0, total: 0, estimadoMs: 45_000 },
+        );
+        if (ahora - ultimoAvance > 6000 || a?.fin) {
+          ultimoAvance = ahora;
+          await avanceLecturaSiscore(r.id, hechos, total).catch(() => null);
+        }
         if (a?.fin) break;
+        if (ahora - ultimoCambio > 5 * 60_000) throw new Error("SISCORE dejó de responder: la lectura no avanza hace 5 minutos. Vuelve a pulsar «Actualizar Servientrega».");
+        if (ahora - empezo > 75 * 60_000) throw new Error("SISCORE tardó demasiado en responder.");
       }
-      if (!a?.fin) throw new Error("SISCORE tardó demasiado en responder.");
       if (a.error) throw new Error(a.error);
       setEstado({ texto: `Servientrega de ${nombre}: guardando en el sistema…`, tipo: "info" });
+      setProgreso({ texto: `Servientrega de ${nombre}: guardando las guías en el sistema…`, hecho: 0, total: 0, estimadoMs: 40_000 });
       const g = await procesarLecturaSiscore(r.id);
       if ("error" in g) {
         id = null;
         throw new Error(g.error);
       }
+      id = null;
       try {
         localStorage.setItem(claveAuto, String(Date.now()));
       } catch {
         /* sin almacenamiento: no pasa nada */
       }
+      // Las guías ya están guardadas. Lo que sigue (pedidos al día y guías a Shopify) va de a tandas, con su avance, hasta terminar: una sola pasada dejaba
+      // cientos de pedidos «en camino» aunque ya estaban entregados (31 dic 2026).
+      let entregadas = 0;
+      let devueltas = 0;
+      let faltan = 0;
+      let avisoEntregas = "";
+      for (let pasada = 0; pasada < 15; pasada++) {
+        setProgreso(
+          pasada === 0
+            ? { texto: "Poniendo los pedidos al día (entregados y devueltos)…", hecho: 0, total: 0, estimadoMs: 40_000 }
+            : { texto: "Poniendo los pedidos al día (entregados y devueltos)…", hecho: entregadas + devueltas, total: entregadas + devueltas + faltan, unidad: "pedidos" },
+        );
+        const e = await ponerAlDiaLogistica(pasada === 0).catch((x: unknown) => ({ error: x instanceof Error ? x.message : "No se pudieron poner los pedidos al día." }));
+        if ("error" in e) {
+          avisoEntregas = e.error;
+          break;
+        }
+        entregadas += e.entregadas;
+        devueltas += e.devueltas;
+        faltan = e.pendientes;
+        if (!faltan) break;
+        if (e.entregadas + e.devueltas === 0) {
+          avisoEntregas = `Quedan ${faltan} pedidos por actualizar: los toma la próxima carga automática (cada 30 minutos).`;
+          break;
+        }
+      }
+      const shopify: ResultadoGuiasSolas = { cargadas: 0, yaTenian: 0, pendientes: 0, quedan: 0, aviso: null, reenviados: 0, porPlantilla: 0 };
+      for (let pasada = 0; pasada < 8; pasada++) {
+        setProgreso(
+          pasada === 0
+            ? { texto: "Pasando las guías nuevas a Shopify…", hecho: 0, total: 0, estimadoMs: 40_000 }
+            : { texto: "Pasando las guías nuevas a Shopify…", hecho: shopify.cargadas, total: shopify.cargadas + shopify.quedan, unidad: "guías" },
+        );
+        const sh = await cargarGuiasNuevasSiscore(g.tiendaId).catch((x: unknown) => ({ error: x instanceof Error ? x.message : "No se pudieron cargar las guías en Shopify." }));
+        if ("error" in sh) {
+          shopify.aviso = sh.error;
+          break;
+        }
+        shopify.cargadas += sh.cargadas;
+        shopify.reenviados = (shopify.reenviados ?? 0) + (sh.reenviados ?? 0);
+        shopify.porPlantilla = (shopify.porPlantilla ?? 0) + (sh.porPlantilla ?? 0);
+        shopify.yaTenian = sh.yaTenian;
+        shopify.pendientes = sh.pendientes;
+        shopify.quedan = sh.quedan;
+        shopify.aviso = sh.aviso;
+        if (!sh.quedan || sh.aviso || sh.cargadas === 0) break;
+      }
       const saltadas = g.guias - (g.rastreadas ?? g.guias);
+      setProgreso(null);
       setEstado({
-        texto: `Listo: ${g.guias} guías de ${g.cliente}, ${g.conPedido} unidas a su pedido.${saltadas > 0 ? ` Se rastrearon ${g.rastreadas}; las otras ${saltadas} ya estaban cerradas.` : ""}${g.rechazadas > 0 ? ` No se guardaron ${g.rechazadas} guías que ya son de pedidos de otra tienda.` : ""}${textoShopify(g.shopify)}`,
-        tipo: g.shopify?.aviso ? "mal" : "bien",
+        texto: `Listo: ${g.guias} guías de ${g.cliente}, ${g.conPedido} unidas a su pedido.${saltadas > 0 ? ` Se rastrearon ${g.rastreadas}; las otras ${saltadas} ya estaban cerradas.` : ""} Pedidos al día: ${entregadas} entregados y ${devueltas} devueltos.${avisoEntregas ? ` ${avisoEntregas}` : ""}${g.rechazadas > 0 ? ` No se guardaron ${g.rechazadas} guías que ya son de pedidos de otra tienda.` : ""}${textoShopify(shopify)}${r.limitado ? ` Con la extensión ${hola.version} solo se leyeron los últimos ${r.dias} días (SISCORE corta el informe en 3000 guías): actualiza la extensión a la ${VERSION_INFORME_POR_VENTANAS} para leer todo.` : ""}${g.cortada ? ` SISCORE cortó el informe en 3000 guías: faltan las más nuevas. Actualiza la extensión a la ${VERSION_INFORME_POR_VENTANAS}.` : ""}`,
+        tipo: shopify.aviso || avisoEntregas || g.cortada || r.limitado ? "mal" : "bien",
       });
       router.refresh();
     } catch (e) {
       const msg = e instanceof Error ? e.message : "No se pudo leer SISCORE.";
       if (id) await fallarLecturaSiscore(id, msg).catch(() => null);
+      setProgreso(null);
       setEstado({ texto: msg, tipo: "mal" });
     } finally {
       propia.current = null;
@@ -195,7 +275,7 @@ export function LeerSiscore({
     <div className="flex flex-col items-end gap-1 text-xs">
       <AvisoExtensionVieja />
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {estado ? (
+        {estado && !(leyendo && progreso) ? (
           <span role="status" className={estado.tipo === "mal" ? "text-destructive" : estado.tipo === "bien" ? "text-success" : "text-muted-foreground"}>
             {estado.texto}
           </span>
@@ -206,6 +286,15 @@ export function LeerSiscore({
           {leyendo ? "Leyendo…" : mismaTienda ? `Leyendo… ${pct(mismaTienda.hechos, mismaTienda.total)} %` : "Actualizar Servientrega"}
         </Button>
       </div>
+      {leyendo && progreso && (
+        <div className="w-full max-w-xl text-left">
+          {progreso.total > 0 ? (
+            <BarraAvance hecho={progreso.hecho} total={progreso.total} texto={progreso.texto} unidad={progreso.unidad} etiqueta={`Avance de Servientrega de ${tiendaNombre ?? "la tienda"}`} />
+          ) : (
+            <ProgresoEstimado key={progreso.texto} pasos={[progreso.texto]} estimadoMs={progreso.estimadoMs ?? 40_000} etiqueta={`Avance de Servientrega de ${tiendaNombre ?? "la tienda"}`} />
+          )}
+        </div>
+      )}
       {lenta && (
         <span role="alert" className="max-w-md text-right font-semibold text-warning">
           {avisoLenta(lenta)}

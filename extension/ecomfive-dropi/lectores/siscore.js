@@ -1,6 +1,7 @@
 // SISCORE (portal de clientes de Servientrega Panamá) al sistema (pedido de Hernán, 12 nov 2026): en servientrega-clientes.appsiscore.com, con la
 // sesión que la persona abrió (cuenta de la tienda, Kenku primero), lee el informe de guías de los últimos `dias` días (infgen.php) y el rastreo de cada
 // guía (guiaa.php: cada paso con fecha y hora, y lo que se cobra), y lo sube a la dirección firmada que da el sistema.
+// Desde la 0.16.3 (31 dic 2026) el informe se pide por ventanas: SISCORE lo corta en 3000 guías y, con Oferfy, un periodo largo perdía las más nuevas.
 // Desde la 0.8.3 (18 nov 2026, pedido de Hernán: Oferfy releía cada día ~2.500 guías, 11 a 16 minutos) `saltar` trae las guías que el sistema ya tiene
 // cerradas (entregadas o devueltas, con su rastreo) y su estado: si el informe dice el mismo estado, no se abre su rastreo (va con `saltada: true`).
 // **SOLO LECTURA**: solo consultas (informe y rastreo). Nunca anula, crea guías, recolecciones ni confirmaciones. La sesión (cookie) no sale de la página.
@@ -53,34 +54,68 @@ async function leerSiscore(subida, dias, saltar) {
     const desde = aDia(new Date(Date.now() - (n - 1) * 86400000));
 
     // 1. El informe de guías del periodo (todas: entregadas, devueltas y pendientes).
+    // 0.16.3 (31 dic 2026, pedido de Jhokser: 319 pedidos de Oferfy «sin movimiento» que ya estaban entregados): SISCORE corta el informe en 3000 guías, las más
+    // antiguas primero. Con 119 días de Oferfy el informe llegaba hasta el 5 de diciembre y todas las guías de después —las que están en ruta hoy— no se leían.
+    // Ahora se pide por ventanas de 30 días y, si una trae 3000, se parte por la mitad hasta que quepa; lo leído se junta por número de guía.
     estado.fase = "informe";
-    const d = await html(await traer(`${BASE}infgen.php?criterio=${encodeURIComponent(cliente)}&finicio=${desde}&ffinal=${hasta}&tinf=%25`));
-    const tabla = [...d.querySelectorAll("table")].sort((a, b) => b.rows.length - a.rows.length)[0];
-    const todas = tabla ? filas(tabla) : [];
-    const i = todas.findIndex((f) => f.some((x) => /^Nro\.? ?Gu[ií]a$/i.test(x)));
-    if (i < 0) throw new Error("El informe de guías de SISCORE cambió de forma.");
-    const cab = todas[i].map((x) => x.toLowerCase());
-    const col = (re) => cab.findIndex((x) => re.test(x));
-    const C = { cliente: col(/^cliente/), guia: col(/gu[ií]a/), factura: col(/factura/), destino: col(/destino/), servicio: col(/referencia/), proceso: col(/proceso/), estado: col(/^estado$/), fechaEstado: col(/fecha estado/), emision: col(/emisi/) };
-    const guias = [];
-    for (const f of todas.slice(i + 1)) {
-      const g = f[C.guia];
-      if (!g || !/^[0-9A-Za-z-]{4,40}$/.test(g)) continue;
-      // Sin el nombre ni la dirección del destinatario (no hacen falta: el cliente ya está en el pedido).
-      guias.push({
-        guia: g,
-        cliente: f[C.cliente] || cliente,
-        factura: f[C.factura] || null,
-        destino: f[C.destino] || null,
-        servicio: f[C.servicio] || null,
-        proceso: f[C.proceso] || null,
-        estado: f[C.estado] || null,
-        fecha_estado: f[C.fechaEstado] || null,
-        fecha_emision: f[C.emision] || null,
-        recaudo: null,
-        historial: [],
-      });
+    const LIMITE_INFORME = 3000;
+    const sumaDias = (dia, k) => {
+      const f = new Date(`${dia}T12:00:00Z`);
+      f.setUTCDate(f.getUTCDate() + k);
+      return f.toISOString().slice(0, 10);
+    };
+    const entreDias = (a, b) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86400000);
+    let ventanas = 0;
+    let sinTabla = 0;
+    const porNumero = new Map();
+    const informe = async (d1, d2) => {
+      ventanas++;
+      const d = await html(await traer(`${BASE}infgen.php?criterio=${encodeURIComponent(cliente)}&finicio=${d1}&ffinal=${d2}&tinf=%25`));
+      const tabla = [...d.querySelectorAll("table")].sort((a, b) => b.rows.length - a.rows.length)[0];
+      const todas = tabla ? filas(tabla) : [];
+      const i = todas.findIndex((f) => f.some((x) => /^Nro\.? ?Gu[ií]a$/i.test(x)));
+      // Una ventana sin guías puede venir sin tabla: solo es un error si ninguna la trae.
+      if (i < 0) {
+        sinTabla++;
+        return;
+      }
+      const cab = todas[i].map((x) => x.toLowerCase());
+      const col = (re) => cab.findIndex((x) => re.test(x));
+      const C = { cliente: col(/^cliente/), guia: col(/gu[ií]a/), factura: col(/factura/), destino: col(/destino/), servicio: col(/referencia/), proceso: col(/proceso/), estado: col(/^estado$/), fechaEstado: col(/fecha estado/), emision: col(/emisi/) };
+      const leidas = [];
+      for (const f of todas.slice(i + 1)) {
+        const g = f[C.guia];
+        if (!g || !/^[0-9A-Za-z-]{4,40}$/.test(g)) continue;
+        // Sin el nombre ni la dirección del destinatario (no hacen falta: el cliente ya está en el pedido).
+        leidas.push({
+          guia: g,
+          cliente: f[C.cliente] || cliente,
+          factura: f[C.factura] || null,
+          destino: f[C.destino] || null,
+          servicio: f[C.servicio] || null,
+          proceso: f[C.proceso] || null,
+          estado: f[C.estado] || null,
+          fecha_estado: f[C.fechaEstado] || null,
+          fecha_emision: f[C.emision] || null,
+          recaudo: null,
+          historial: [],
+        });
+      }
+      if (leidas.length >= LIMITE_INFORME - 20 && d1 < d2) {
+        const mitad = sumaDias(d1, Math.floor(entreDias(d1, d2) / 2));
+        await informe(d1, mitad);
+        await informe(sumaDias(mitad, 1), d2);
+        return;
+      }
+      for (const g of leidas) porNumero.set(g.guia, g);
+    };
+    for (let d1 = desde; d1 <= hasta; ) {
+      const d2 = sumaDias(d1, 29) < hasta ? sumaDias(d1, 29) : hasta;
+      await informe(d1, d2);
+      d1 = sumaDias(d2, 1);
     }
+    if (ventanas > 0 && sinTabla === ventanas) throw new Error("El informe de guías de SISCORE cambió de forma.");
+    const guias = [...porNumero.values()];
     // Las guías ya cerradas en el sistema con el mismo estado no se vuelven a rastrear: su rastreo ya no cambia. Si cambió el estado, sí.
     const yaCerrada = (g) => !!(saltar && g.estado && Object.prototype.hasOwnProperty.call(saltar, g.guia) && limpio(saltar[g.guia]) === g.estado);
     const porRastrear = [];
@@ -122,7 +157,7 @@ async function leerSiscore(subida, dias, saltar) {
     await Promise.all([trabajar(), trabajar(), trabajar()]);
 
     estado.fase = "subida";
-    const salida = { leido_en: new Date().toISOString(), cliente, desde, hasta, guias };
+    const salida = { leido_en: new Date().toISOString(), cliente, desde, hasta, ventanas, guias };
     const r = await fetch(subida.siscore, { method: "PUT", headers: { "x-upsert": "true", "content-type": "application/json" }, body: new Blob([JSON.stringify(salida)], { type: "application/json" }) });
     if (!r.ok) throw new Error(`No se pudo pasar la lectura al sistema (${r.status}).`);
     estado.resultado = { cliente, guias: guias.length, saltadas: guias.length - porRastrear.length, conRastreo: guias.filter((g) => g.historial.length).length };

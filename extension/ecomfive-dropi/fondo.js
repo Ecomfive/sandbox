@@ -24,6 +24,9 @@
 //                                                   → { lectura, n } | { sesion: "falta" } | { verificacion } (la deja abierta y al frente) | { error }
 //   { tipo: "buscar-videos-fin" }                 → cierra esa ventana y vuelve a la del sistema
 //
+// 0.16.3 (31 dic 2026, Jhokser: 319 pedidos de Oferfy «sin movimiento» que ya estaban entregados en SISCORE): SISCORE corta el informe de guías en 3000 (las más antiguas
+// primero) y con 119 días de Oferfy llegaba solo hasta el 5 de diciembre: las guías en ruta de hoy no se leían. El lector de SISCORE pide el informe por ventanas de 30 días y
+// parte por la mitad la que traiga 3000 (`lectores/siscore.js`).
 // 0.16.2 (29 dic 2026, Hernán: «¿por qué no actualiza Tu Winner si la cuenta está activa?»): Tu Winner estrenó página y API; el lector y la revisión de su
 // sesión usan las nuevas.
 //

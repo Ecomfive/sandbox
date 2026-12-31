@@ -11,6 +11,8 @@ import { unirGuiasPorFactura } from "@/lib/tienda/guias-por-factura-datos";
 import { avisarNovedadesServientrega } from "@/lib/tienda/novedades-servientrega-datos";
 import { guiaDeOtraTienda, soloLasDelPedido, type GuiaGuardada } from "@/lib/tienda/siscore-guias-ajenas";
 import { grupoDeEstadoGuia, guiaAntesDelPedido, leerLecturaSiscore, momentoEntrega, pedidoDeFactura, sinLoDelRastreo, tiendaDeClienteSiscore, visitasSinEntregar } from "@/lib/tienda/siscore";
+import { informeCortado, lecturaPorRecuperar } from "@/lib/tienda/lecturas-siscore";
+import { prefijoDelEspacio } from "@/lib/espacios/registro";
 
 export const BUCKET_SISCORE = "wms-compras";
 // La misma carpeta temporal de «Actualizar Dropi»: la extensión solo acepta subir ahí.
@@ -35,6 +37,8 @@ export async function tiendasDeTodosLosPaises(supabase: SupabaseClient, permitid
 }
 
 export interface ResumenLecturaSiscore {
+  /** La tienda de la cuenta de SISCORE que se guardó (para seguir con ella: guías a Shopify). */
+  tiendaId: string;
   guias: number;
   conPedido: number;
   rastreadas: number;
@@ -42,6 +46,8 @@ export interface ResumenLecturaSiscore {
   rechazadas: number;
   cliente: string;
   shopify: ResultadoGuiasSolas | null;
+  /** SISCORE cortó el informe en 3000 guías y la extensión no lo pidió por ventanas: faltan las más nuevas (31 dic 2026). */
+  cortada?: boolean;
 }
 
 /**
@@ -49,6 +55,9 @@ export interface ResumenLecturaSiscore {
  * su estado, las visitas sin entregar, cuándo se entregó y el rastreo) y borra el archivo temporal. `tiendaEsperada`: la tienda para la que se pidió la
  * lectura; si la cuenta de SISCORE es de otra, no se guarda nada. `rapida` (una sola guía): topes de tiempo más cortos, porque alguien espera.
  * `soloGuias` («Actualizar este pedido»): solo se guardan esas guías (las del pedido); el resto del archivo se ignora.
+ * `soloGuardar` (31 dic 2026): guarda las guías y las une a su pedido y nada más. Poner los pedidos al día, cargar las guías en Shopify y avisar las novedades
+ * son pasos aparte, cada uno con su propio tiempo y su avance en pantalla (`ponerAlDiaLogistica`, `cargarGuiasNuevasSiscore`): todo junto en una sola llamada
+ * pasaba de los 120 s con una tienda grande y la lectura parecía fallar aunque las guías ya estaban guardadas.
  * Auditoría de seguridad, 7 dic 2026: el archivo lo sube el navegador. Una guía que ya es de otra tienda (guardada con otra tienda, o sin tienda pero
  * unida a un pedido de otra unidad) no se pisa ni cambia de tienda: se salta y se cuenta en `rechazadas` (`guiaDeOtraTienda`).
  */
@@ -57,7 +66,7 @@ export async function guardarLecturaSiscore(
   id: string,
   persona: { id: string; nombre: string },
   paisesPermitidos: string[] | null,
-  opciones: { tiendaEsperada?: string | null; rapida?: boolean; soloGuias?: ReadonlySet<string> | null } = {},
+  opciones: { tiendaEsperada?: string | null; rapida?: boolean; soloGuias?: ReadonlySet<string> | null; soloGuardar?: boolean } = {},
 ): Promise<ResumenLecturaSiscore | { error: string }> {
   const ruta = `${CARPETA_SISCORE}/${id}/siscore.json`;
   const fallar = async (msg: string) => {
@@ -166,6 +175,7 @@ export async function guardarLecturaSiscore(
     await supabase.storage.from(BUCKET_SISCORE).remove([ruta]);
     // Las guías que quedaron sueltas pero cuya factura nombra el pedido (dos pedidos juntos, o una guía que despacho sacó por la cuenta de otra tienda) se unen solas (28 dic 2026).
     await unirGuiasPorFactura(supabase, { limite: 300 }).catch(() => null);
+    if (opciones.soloGuardar) return { tiendaId: tienda.id, guias: resumen.guias, conPedido: resumen.conPedido, rastreadas: resumen.rastreadas, rechazadas, cliente: lectura.cliente, shopify: null, cortada: informeCortado(lectura.guias.length, lectura.ventanas) };
     // Las órdenes despachadas que Servientrega (o Monday) ya dan por entregadas o devueltas pasan a esa fase (12 nov 2026, pedido de Hernán).
     // Con un tope de tiempo (14 nov 2026): con cientos de guías (Oferfy) lo que no alcance lo toma la próxima lectura de Monday o de SISCORE.
     await actualizarEntregas(supabase, "Servientrega (lectura de SISCORE)", Date.now() + (opciones.rapida ? 12_000 : 30_000)).catch(() => null);
@@ -178,8 +188,57 @@ export async function guardarLecturaSiscore(
       : null;
     // Las novedades nuevas de Servientrega se avisan al terminar la lectura (1 dic 2026), sin esperar la carga programada.
     await avisarNovedadesServientrega(supabase).catch(() => null);
-    return { guias: resumen.guias, conPedido: resumen.conPedido, rastreadas: resumen.rastreadas, rechazadas, cliente: lectura.cliente, shopify };
+    return { tiendaId: tienda.id, guias: resumen.guias, conPedido: resumen.conPedido, rastreadas: resumen.rastreadas, rechazadas, cliente: lectura.cliente, shopify };
   } catch (e) {
     return fallar(e instanceof Error ? e.message : "No se pudo guardar la lectura de SISCORE.");
   }
+}
+
+/** Una vez por minuto como mucho por servidor y espacio: la miran el cron, Logística y «Actualizar Servientrega», y no hace falta más. */
+const ultimaRevision = new Map<string, number>();
+
+/**
+ * Guarda las lecturas de SISCORE que dejaron su archivo sin guardar (31 dic 2026, pedido de Jhokser): la extensión sube lo que leyó aunque la pestaña de
+ * Logística ya no esté, pero guardarlo lo hacía solo esa pestaña (y con una tienda grande se tapaba, se daba por abandonada y el archivo se quedaba ahí).
+ * Mira las lecturas recientes sin resumen que se cerraron como error o dejaron de avanzar y, si su archivo está en el almacén, lo guarda como lo haría la
+ * pantalla (solo guardar las guías y unirlas a su pedido; poner los pedidos al día lo hace la carga programada). Cada una se reclama antes, así dos pantallas
+ * o el cron no la guardan dos veces. Nunca lanza.
+ */
+export async function procesarLecturasHuerfanas(supabase: SupabaseClient, hasta: number): Promise<{ guardadas: number; detalle: string[] }> {
+  const salida = { guardadas: 0, detalle: [] as string[] };
+  const ahora = Date.now();
+  const espacio = await prefijoDelEspacio();
+  if (ahora - (ultimaRevision.get(espacio) ?? 0) < 60_000) return salida;
+  ultimaRevision.set(espacio, ahora);
+  try {
+    const desde = new Date(ahora - 36 * 3_600_000).toISOString();
+    const { data } = await supabase
+      .from("tienda_guias_lecturas")
+      .select("id, estado, resumen, inicio, avance_en, tienda_id, iniciado_por, iniciado_por_nombre")
+      .in("estado", ["corriendo", "error"])
+      .gte("inicio", desde)
+      .order("inicio", { ascending: false })
+      .limit(12);
+    for (const l of (data ?? []) as Record<string, unknown>[]) {
+      if (Date.now() > hasta) break;
+      if (!lecturaPorRecuperar({ estado: String(l.estado), resumen: l.resumen, inicio: String(l.inicio), avance_en: (l.avance_en as string | null) ?? null }, Date.now())) continue;
+      const id = String(l.id);
+      const { data: archivos } = await supabase.storage.from(BUCKET_SISCORE).list(`${CARPETA_SISCORE}/${id}`, { limit: 5 });
+      if (!(archivos ?? []).some((a) => a.name === "siscore.json")) continue;
+      // La reclama: pasa a «corriendo» con el avance de ahora, solo si nadie la movió desde que se leyó.
+      let reclamo = supabase.from("tienda_guias_lecturas").update({ estado: "corriendo", avance_en: new Date().toISOString(), error: null }).eq("id", id).eq("estado", String(l.estado));
+      reclamo = l.avance_en ? reclamo.eq("avance_en", String(l.avance_en)) : reclamo.is("avance_en", null);
+      const { data: mia } = await reclamo.select("id");
+      if (!mia?.length) continue;
+      const r = await guardarLecturaSiscore(supabase, id, { id: (l.iniciado_por as string | null) ?? "", nombre: String(l.iniciado_por_nombre ?? "Sistema (lectura recuperada)") }, null, { tiendaEsperada: (l.tienda_id as string | null) ?? null, soloGuardar: true });
+      if ("error" in r) salida.detalle.push(`${id}: ${r.error}`);
+      else {
+        salida.guardadas++;
+        salida.detalle.push(`${id}: ${r.guias} guías de ${r.cliente} guardadas (la pestaña que la leyó ya no estaba)`);
+      }
+    }
+  } catch (e) {
+    salida.detalle.push(e instanceof Error ? e.message : "No se pudieron revisar las lecturas sin guardar.");
+  }
+  return salida;
 }
