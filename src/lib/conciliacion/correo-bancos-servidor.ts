@@ -9,7 +9,7 @@ import { buscarMensajes, configGmail, revocarGmail, tokenGmail, traerAdjunto, tr
 import type { ConfigGmail, TokensGmail } from "@/lib/finanzas/facturas-gmail-oauth";
 import { cifrar } from "@/lib/seguridad/cifrado-tokens";
 import { nombreArchivoSeguro } from "@/lib/seguridad/ruta-almacen";
-import { adjuntosDeBanco, consultaBancos, MAX_ARCHIVO_CORREO, pareceHoja, remitenteAutorizado } from "./correo-bancos";
+import { adjuntosDeBanco, consultaBancos, leerCadaMensaje, MAX_ARCHIVO_CORREO, pareceHoja, remitenteAutorizado } from "./correo-bancos";
 
 export const ALMACEN_CORREO = "conc-correo";
 export const SIN_MIGRACION_BANCOS = "Falta correr la migración 1265 en Supabase.";
@@ -93,10 +93,9 @@ export async function leerCorreoBancos(supabase: SupabaseClient, limite: number)
     if (error) throw new Error(error.message);
     const ya = new Set((vistos ?? []).map((v) => v.mensaje_id as string));
     // De los más viejos a los más nuevos: si se acaba el tiempo, lo reciente sigue en la próxima.
-    for (const id of ids.filter((x) => !ya.has(x)).reverse()) {
-      if (Date.now() > limite) break;
-      nuevos += await guardarMensaje(supabase, token, id, b.remitentes);
-    }
+    const r = await leerCadaMensaje(ids.filter((x) => !ya.has(x)).reverse(), limite, (id) => guardarMensaje(supabase, token, id, b.remitentes));
+    nuevos = r.nuevos;
+    fallo = r.fallo;
   } catch (e) {
     fallo = e instanceof Error ? e.message.slice(0, 200) : "no se pudo leer";
   }
@@ -105,17 +104,19 @@ export async function leerCorreoBancos(supabase: SupabaseClient, limite: number)
   return fallo ? { estado: "error", nuevos, error: fallo } : { estado: "leido", nuevos };
 }
 
-async function guardarMensaje(supabase: SupabaseClient, token: string, id: string, remitentes: readonly string[]): Promise<number> {
+/** Guarda los archivos de un mensaje, todos o ninguno: se bajan y se suben primero, y se anotan juntos al final. Si algo falla, el mensaje queda sin anotar y se vuelve a leer entero. */
+export async function guardarMensaje(supabase: SupabaseClient, token: string, id: string, remitentes: readonly string[]): Promise<number> {
   const m = await traerMensaje(token, id);
   const cabecera = (n: string) => (m.payload?.headers ?? []).find((h) => (h.name ?? "").toLowerCase() === n)?.value?.trim().slice(0, 300) ?? "";
   const ms = Number(m.internalDate);
   const base = { mensaje_id: id, de: cabecera("from") || "—", asunto: cabecera("subject") || null, recibido_en: Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : null };
-  const anotar = async (fila: Record<string, unknown>): Promise<boolean> => {
-    const { error } = await supabase.from("conc_correo_archivos").insert({ ...base, ...fila });
-    if (error && error.code !== "23505") throw new Error(error.message);
-    return !error;
+  // Un archivo que ya había llegado (la misma huella) no se repite.
+  const anotar = async (filas: Record<string, unknown>[]): Promise<number> => {
+    const { data, error } = await supabase.from("conc_correo_archivos").upsert(filas.map((f) => ({ ...base, ...f })), { onConflict: "huella", ignoreDuplicates: true }).select("id");
+    if (error) throw new Error(error.message);
+    return data?.length ?? 0;
   };
-  let guardados = 0;
+  const archivos: { nombre: string; bytes: number; huella: string; ruta: string }[] = [];
   let motivo = "No trae un Excel ni un CSV";
   if (!remitenteAutorizado(m, remitentes)) motivo = "No se pudo comprobar quién lo mandó";
   else
@@ -129,10 +130,11 @@ async function guardarMensaje(supabase: SupabaseClient, token: string, id: strin
       const ruta = `${huella.slice(0, 32)}/${nombreArchivoSeguro(a.nombre)}`;
       const { error } = await supabase.storage.from(ALMACEN_CORREO).upload(ruta, bytes, { contentType: "application/octet-stream", upsert: true });
       if (error) throw new Error("no se pudo guardar un archivo");
-      if (await anotar({ nombre: a.nombre, bytes: bytes.length, huella, ruta })) guardados++;
-      else motivo = `${a.nombre}: ya había llegado`;
+      archivos.push({ nombre: a.nombre, bytes: bytes.length, huella, ruta });
     }
+  const guardados = archivos.length ? await anotar(archivos) : 0;
+  if (archivos.length && !guardados) motivo = `${archivos.at(-1)!.nombre}: ya había llegado`;
   // Un mensaje sin nada que guardar también se anota, para no volver a bajarlo cada hora.
-  if (!guardados) await anotar({ nombre: motivo.slice(0, 150), huella: `mensaje:${id}`, estado: "sin_archivo" });
+  if (!guardados) await anotar([{ nombre: motivo.slice(0, 150), huella: `mensaje:${id}`, estado: "sin_archivo" }]);
   return guardados;
 }
