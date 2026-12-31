@@ -23,6 +23,7 @@ import { CabeceraDia } from "./cabecera-dia";
 import { PaquetesPorRecibir } from "./paquetes-por-recibir";
 import { CambiarEstado } from "./cambiar-estado";
 import { resumenRepartidor } from "@/lib/despacho/asignacion";
+import { paraResumen } from "@/lib/despacho/practica";
 
 type Agrupar = "dia" | "courier" | "tienda";
 type CampoNumero = "por_cobrar" | "cobrado" | "coste_envio";
@@ -282,9 +283,9 @@ export function TableroDespacho({
       const lista = visibles.filter((f) => claveDe(f) === k).sort((a, b) => a.posicion - b.posicion || (a.numero ?? "").localeCompare(b.numero ?? ""));
       const color =
         modo === "grupo" ? (GRUPOS_DEVOLUCION.find((g) => g.nombre === k)?.color ?? "#8a35c9") : modo === "dia" ? COLOR_DIA[i % COLOR_DIA.length] : (colorDe(modo, k) ?? "#9ca3af");
-      return { clave: k, titulo: modo === "dia" ? `${diaTexto(k === "Sin día" ? null : k)}${k === hoy ? " · hoy" : ""}` : k, color, filas: lista, sumas: sumasGrupo(lista) };
+      return { clave: k, titulo: modo === "dia" ? `${diaTexto(k === "Sin día" ? null : k)}${k === hoy ? " · hoy" : ""}` : k, color, filas: lista, sumas: sumasGrupo(paraResumen(lista, esCiudad && modo !== "courier" && vista === "TODOS").filas) };
     });
-  }, [visibles, agrupar, esCiudad, hoy, mostrarHoy]);
+  }, [visibles, agrupar, esCiudad, hoy, mostrarHoy, vista]);
 
   const soltar = (destino: string) => (e: DragEvent) => {
     e.preventDefault();
@@ -323,8 +324,10 @@ export function TableroDespacho({
   }, [filas, esCiudad, porRepartidor, vista]);
 
   // El resumen de lo que se ve con todos los filtros juntos: para el cierre y el pago de cada mensajero.
-  const resumen = sumasGrupo(visibles);
-  const fallidos = visibles.filter((f) => f.estado === "FALLIDO").length;
+  // Los pedidos del usuario de prueba solo suman si se elige ese usuario.
+  const { filas: queSuman, dePrueba } = paraResumen(visibles, esCiudad && vista === "TODOS");
+  const resumen = sumasGrupo(queSuman);
+  const fallidos = queSuman.filter((f) => f.estado === "FALLIDO").length;
   const hayFiltros = soloRespondieron || estados.length > 0 || !!tienda || !!tipo || !!busqueda || (esCiudad && vista !== "TODOS");
   const ordenesVisibles = useMemo(() => {
     const ids: string[] = [];
@@ -645,6 +648,11 @@ export function TableroDespacho({
         <span>
           <b>{plata(resumen.costeEnvio)}</b> coste de envío
         </span>
+        {dePrueba > 0 && (
+          <span className="text-muted-foreground">
+            sin contar {dePrueba} de prueba
+          </span>
+        )}
       </p>
 
       {puedeSeleccionar && seleccionados.length > 0 && (
