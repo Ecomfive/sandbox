@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { decidirReintentoDelServidor, ESPERAS_DEL_SERVIDOR_S, HORAS_MAXIMAS_DE_REINTENTO, salidasDe, textoDeSalidaPendiente, type SalidaPendienteVista } from "./salida-servidor";
+import type { MensajeChat } from "./chat-tienda";
+import { decidirReintentoDelServidor, ESPERAS_DEL_SERVIDOR_S, esErrorIncierto, haySalidaNuestraSinTexto, HORAS_MAXIMAS_DE_REINTENTO, salidasDe, textoDeSalidaPendiente, type SalidaPendienteVista } from "./salida-servidor";
 
 const H = 3_600_000;
 const ahora = Date.UTC(2026, 11, 31, 15, 0, 0);
@@ -33,7 +34,7 @@ test("un error que no se conoce se intenta pocas veces", () => {
 });
 
 const salida = (p: Partial<SalidaPendienteVista>): SalidaPendienteVista => ({
-  id: "1", clave: "c1", tiendaId: "t1", pedidoId: null, conversacion: null, estado: "pendiente", intentos: 0, error: null, creadoEn: "", proximoIntento: "", texto: "hola", cliente: null, por: null, ...p,
+  id: "1", clave: "c1", tipo: "texto", tiendaId: "t1", pedidoId: null, conversacion: null, estado: "pendiente", intentos: 0, error: null, creadoEn: "", proximoIntento: "", texto: "hola", cliente: null, por: null, ...p,
 });
 
 test("las salidas de un chat se buscan por pedido o por conversación", () => {
@@ -46,4 +47,26 @@ test("las salidas de un chat se buscan por pedido o por conversación", () => {
 test("el texto de la señal dice si se reintenta solo o hay que verlo", () => {
   assert.match(textoDeSalidaPendiente({ estado: "pendiente" }), /se reintenta solo/);
   assert.match(textoDeSalidaPendiente({ estado: "fallido" }, 2), /2 mensajes no se pudieron enviar/);
+});
+
+test("un error incierto es el que no dice si salió", () => {
+  assert.equal(esErrorIncierto("iComfly no respondió a tiempo: el mensaje no salió."), true);
+  assert.equal(esErrorIncierto("No se pudo comunicar con el servidor."), true);
+  assert.equal(esErrorIncierto("Límite de seguridad del conector: espera ~38s."), false);
+  assert.equal(esErrorIncierto("Esa plantilla no está aprobada en la tienda."), false);
+});
+
+const msg = (p: Partial<MensajeChat>): MensajeChat => ({ id: 1, conversacionId: 1, de: "equipo", tipo: "image", texto: "", estado: "sent", mediaUrl: null, mediaTipo: null, transcripcion: null, vistoEn: null, autor: null, ...p }) as MensajeChat;
+
+test("si ya hay un archivo o plantilla nuestro desde el intento, no se manda otra vez", () => {
+  const desde = Date.UTC(2026, 11, 31, 12, 0, 0);
+  const despues = new Date(desde + 60_000).toISOString();
+  const antes = new Date(desde - 3_600_000).toISOString();
+  assert.equal(haySalidaNuestraSinTexto([msg({ vistoEn: despues })], desde), true);
+  assert.equal(haySalidaNuestraSinTexto([msg({ tipo: "template", vistoEn: despues })], desde), true);
+  assert.equal(haySalidaNuestraSinTexto([msg({ vistoEn: antes })], desde), false);
+  assert.equal(haySalidaNuestraSinTexto([msg({ tipo: "text", vistoEn: despues })], desde), false);
+  assert.equal(haySalidaNuestraSinTexto([msg({ de: "cliente", vistoEn: despues })], desde), false);
+  assert.equal(haySalidaNuestraSinTexto([msg({ vistoEn: despues, estado: "failed" })], desde), false);
+  assert.equal(haySalidaNuestraSinTexto([msg({ vistoEn: null })], desde), true);
 });

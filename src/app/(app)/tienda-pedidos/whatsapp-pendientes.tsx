@@ -234,7 +234,7 @@ export function MarcarWhatsappLista({ alMarcar }: { alMarcar: () => void }) {
   async function marcar(leido: boolean) {
     if (!elegido) return;
     setGuardando(true);
-    const r = await marcarChatTienda(elegido.destino, leido, elegido.cliente).catch(() => ({ error: "No se pudo comunicar con el servidor." }));
+    const r = await marcarChatTienda(elegido.destino, leido, elegido.cliente, null, "lista").catch(() => ({ error: "No se pudo comunicar con el servidor." }));
     setGuardando(false);
     if (r.error) return mostrarToast(r.error, "destructive");
     mostrarToast(leido ? "Marcado como leído." : "Marcado como no leído.");

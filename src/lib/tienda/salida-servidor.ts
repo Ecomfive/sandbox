@@ -1,4 +1,4 @@
-import { esFallaPasajeraDeIcomfly, limiteDeIcomfly } from "./chat-tienda";
+import { esFallaPasajeraDeIcomfly, limiteDeIcomfly, type MensajeChat } from "./chat-tienda";
 
 /**
  * Los mensajes del chat que no salieron y el servidor sigue reintentando solo (31 dic 2026, pedido de Jhokser: «que si el asesor envía un mensaje y cierra, se reintente las veces que haga
@@ -15,7 +15,7 @@ export const MAX_INTENTOS_DE_ERROR_DESCONOCIDO = 3;
 
 export type DecisionDelServidor = { accion: "reintentar"; enSegundos: number } | { accion: "fallar"; motivo: string };
 
-const esDeRed = (error: string) => /no se pudo comunicar|failed to fetch|network|fetch failed|load failed|timeout|timed out/i.test(error);
+export const esDeRed = (error: string) => /no se pudo comunicar|failed to fetch|network|fetch failed|load failed|timeout|timed out/i.test(error);
 
 /**
  * Qué hace el servidor con un envío que dio error. `intentos` = cuántas veces ya lo intentó el servidor, `creadoEn` y `ahora` en milisegundos.
@@ -31,10 +31,30 @@ export function decidirReintentoDelServidor(error: string, necesitaPlantilla: bo
   return { accion: "reintentar", enSegundos: ESPERAS_DEL_SERVIDOR_S[intentos] ?? DESPUES_DE_LAS_ESPERAS_S };
 }
 
+/**
+ * Si el error no dice si el mensaje salió o no (iComfly lento o caído, la red): puede haber salido. Con esos errores un archivo o una plantilla no se manda otra vez sin antes mirar el chat.
+ * Un límite de seguridad, una ventana cerrada o un rechazo claro de iComfly sí aseguran que no salió.
+ */
+export function esErrorIncierto(error: string): boolean {
+  if (limiteDeIcomfly(error)) return false;
+  return esFallaPasajeraDeIcomfly(error) || esDeRed(error) || /no respondi[oó] a tiempo/i.test(error);
+}
+
+/**
+ * Antes de reintentar un archivo o una plantilla tras un error incierto: ¿hay algo nuestro que no sea texto en el chat desde que se intentó? `desde` en milisegundos. Un mensaje sin hora se
+ * cuenta (no se sabe cuándo salió). Si hay algo, no se puede saber si es este mismo: se deja a una persona en vez de mandarlo dos veces.
+ */
+export function haySalidaNuestraSinTexto(mensajes: MensajeChat[], desde: number): boolean {
+  return mensajes
+    .slice(-10)
+    .some((m) => m.de !== "cliente" && m.tipo.toLowerCase() !== "text" && m.tipo.toLowerCase() !== "note" && !/^(failed|error|undelivered)$/i.test(m.estado ?? "") && (!m.vistoEn || !Number.isFinite(Date.parse(m.vistoEn)) || Date.parse(m.vistoEn) >= desde));
+}
+
 /** Un mensaje sin enviar, como lo ve la pantalla (no lleva el teléfono). */
 export interface SalidaPendienteVista {
   id: string;
   clave: string;
+  tipo: "texto" | "archivo" | "plantilla";
   tiendaId: string;
   pedidoId: string | null;
   conversacion: number | null;

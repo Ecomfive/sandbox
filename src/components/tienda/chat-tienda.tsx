@@ -650,7 +650,7 @@ export function ChatTienda({
     const id = chat.mensajes.at(-1)?.id ?? null;
     if (id === null || autoLeido.current === id || !soloCortesiaAlFinal(chat.mensajes)) return;
     autoLeido.current = id;
-    void marcarChatTienda(destino, true, nombreCliente, id)
+    void marcarChatTienda(destino, true, nombreCliente, id, "automatico")
       .then((r) => {
         if (!r.error) void leer();
       })
@@ -739,7 +739,7 @@ export function ChatTienda({
   async function marcar(leido: boolean) {
     setOcupado(true);
     // El último mensaje que se ve: así el servidor no tiene que volver a pedirle la conversación a iComfly.
-    const r = await marcarChatTienda(destino, leido, nombreCliente, chat?.mensajes.at(-1)?.id ?? null).catch(() => ({ error: "No se pudo comunicar con el servidor." }));
+    const r = await marcarChatTienda(destino, leido, nombreCliente, chat?.mensajes.at(-1)?.id ?? null, "chat").catch(() => ({ error: "No se pudo comunicar con el servidor." }));
     setOcupado(false);
     if (r.error) return mostrarToast(r.error, "destructive");
     mostrarToast(leido ? "Marcado como leído: sale de «sin responder» hasta que el cliente vuelva a escribir." : "Marcado como no leído: queda en «sin responder».");

@@ -18,6 +18,7 @@ import {
   limiteDeIcomfly,
   mensajeDeVentanaCerrada,
   mensajesDeIcomfly,
+  rellenarPlantilla,
   telefonoParaIcomfly,
   ventanaAbiertaPorHora,
   ventanaPorHora,
@@ -42,8 +43,9 @@ import {
 } from "@/lib/tienda/chat-tienda-datos";
 import { conexionesIcomfly, herramientaIcomfly } from "@/lib/tienda/icomfly";
 import { pedidoParaChat } from "@/lib/tienda/orden-detalle";
-import { decidirReintentoDelServidor, type SalidaPendienteVista } from "@/lib/tienda/salida-servidor";
-import { adelantarSalida, cerrarSalida, guardarSalida, reintentarDebidas, salidasAbiertas, tiendaDeSalida } from "@/lib/tienda/salida-servidor-datos";
+import { decidirReintentoDelServidor, esErrorIncierto, type SalidaPendienteVista } from "@/lib/tienda/salida-servidor";
+import { esOrigenDeMarca, textoDeOrigen, type OrigenDeMarca } from "@/lib/tienda/origen-marca";
+import { adelantarSalida, cerrarSalida, guardarSalida, reintentarDebidas, salidasAbiertas, tiendaDeSalida, type TipoDeSalida } from "@/lib/tienda/salida-servidor-datos";
 import { decidirMarcarLeido, llaveDeChat, telefonoCompleto, type ChatPorAtender } from "@/lib/tienda/por-atender";
 import { pedidosDeLosChats } from "@/lib/tienda/chats-pedidos";
 import { cargarTiendas } from "@/lib/tienda/datos";
@@ -239,7 +241,7 @@ export async function leerChatTienda(destino: DestinoChat): Promise<EstadoChat> 
  * conversación entera a iComfly para eso: la conversación ya se sabe (la lista la trae, o se busca guardada por el teléfono) y el último mensaje lo
  * manda el chat abierto (`ultimoId`). Lo que falta (el último mensaje cuando se marca desde la lista, el aviso a iComfly) se hace por detrás.
  */
-export async function marcarChatTienda(destino: DestinoChat, leido: boolean, nombreContacto?: string | null, ultimoId?: number | null): Promise<{ error?: string }> {
+export async function marcarChatTienda(destino: DestinoChat, leido: boolean, nombreContacto?: string | null, ultimoId?: number | null, desde?: OrigenDeMarca): Promise<{ error?: string }> {
   const usuario = await requireAlgunModulo(MODULOS_DE_LISTAS, true);
   const d = await resolver(destino);
   if ("estado" in d) return { error: d.estado === "sin_telefono" ? "El pedido no tiene un teléfono válido." : "La tienda no está conectada a iComfly." };
@@ -281,11 +283,21 @@ export async function marcarChatTienda(destino: DestinoChat, leido: boolean, nom
     .eq("tienda_id", d.tiendaId)
     .eq("conversacion_id", c.conversacionId);
   if (eN && !leido) return { error: /no_leido|schema cache/i.test(eN.message) ? "Falta correr la migración 0386 (marcar como no leído) en Supabase." : "No se pudo guardar." };
+  // Desde dónde se marcó (31 dic 2026): aparte, para que sin la migración 1269 marcar siga funcionando igual.
+  const origen = esOrigenDeMarca(desde) ? desde : null;
+  if (origen) {
+    await supabase
+      .from("tienda_chat_conversaciones")
+      .update(leido ? { atendido_desde: origen, no_leido_desde: null } : { no_leido_desde: origen, atendido_desde: null })
+      .eq("tienda_id", d.tiendaId)
+      .eq("conversacion_id", c.conversacionId)
+      .then(undefined, () => undefined);
+  }
   await registrarAuditoria({
     accion: leido ? "chat_tienda_leido" : "chat_tienda_no_leido",
     entidad: "tiendas",
     entidadId: d.tiendaId,
-    detalle: `${d.tiendaNombre}: marcó como ${leido ? "leído" : "no leído"} un chat de WhatsApp ${deDonde(destino)}`,
+    detalle: `${d.tiendaNombre}: marcó como ${leido ? "leído" : "no leído"} un chat de WhatsApp ${deDonde(destino)}${origen ? ` · ${textoDeOrigen(origen)}` : ""}`,
   });
   // Por detrás, sin hacer esperar a la asesora: el aviso a iComfly y, si se marcó desde la lista, cuál era el último mensaje (para que un mensaje nuevo
   // del cliente lo vuelva a poner «sin responder»).
@@ -345,7 +357,7 @@ export async function marcarLeidosYaAtendidos(destinos: { tienda: string; conver
     if (decision === "pide_persona") return void r.piden_persona++;
     if (decision === "solo_bot") return void r.solo_bot++;
     if (decision === "sin_mensajes") return;
-    const m = await marcarChatTienda({ tienda: d.tienda, conversacion: d.conversacion }, true, null, chat.mensajes.at(-1)?.id ?? null);
+    const m = await marcarChatTienda({ tienda: d.tienda, conversacion: d.conversacion }, true, null, chat.mensajes.at(-1)?.id ?? null, "masivo");
     if (m.error) {
       r.errores++;
       r.primerError ??= m.error;
@@ -468,6 +480,40 @@ function guardarParaReintento(
   }
 }
 
+/**
+ * Guarda un archivo o una plantilla que no salió para que el servidor lo siga reintentando (31 dic 2026, pedido de Jhokser). A diferencia del texto, se espera a que quede guardado: un
+ * archivo guardado se queda en el almacén y uno que no se pudo guardar se borra. Devuelve si quedó guardado; nunca lanza.
+ */
+async function guardarOtroParaReintento(
+  supabase: ReturnType<typeof createServiceClient>,
+  d: Resuelto & { telefono: string },
+  destino: DestinoChat,
+  usuario: { id: string; nombre: string | null; email: string },
+  e: { clave: string; tipo: Exclude<TipoDeSalida, "texto">; texto: string; error: string; deVentana: boolean; ruta?: string; nombreArchivo?: string; plantilla?: { nombre: string; idioma: string; valores: string[] } },
+): Promise<boolean> {
+  const ahora = Date.now();
+  const dec = decidirReintentoDelServidor(e.error, e.deVentana, 0, ahora, ahora);
+  return guardarSalida(supabase, {
+    clave: e.clave,
+    tiendaId: d.tiendaId,
+    pedidoId: "pedido" in destino ? destino.pedido : null,
+    conversacion: esConversacion(destino) ? destino.conversacion : null,
+    telefono: d.telefono,
+    texto: e.texto.slice(0, 4000),
+    cliente: null,
+    usuarioId: usuario.id,
+    usuarioNombre: usuario.nombre || usuario.email,
+    estado: dec.accion === "fallar" ? "fallido" : "pendiente",
+    error: dec.accion === "fallar" ? dec.motivo : e.error,
+    enSegundos: dec.accion === "reintentar" ? dec.enSegundos : 0,
+    tipo: e.tipo,
+    ruta: e.ruta ?? null,
+    nombreArchivo: e.nombreArchivo ?? null,
+    plantilla: e.plantilla ?? null,
+    incierto: esErrorIncierto(e.error),
+  }).catch(() => false);
+}
+
 export async function enviarTextoChat(
   destino: DestinoChat,
   texto: string,
@@ -588,6 +634,7 @@ export async function enviarAdjuntoChat(
   ruta: string,
   nombre: string,
   pie: string,
+  claveDeEnvio?: string,
 ): Promise<{ error?: string; necesitaPlantilla?: boolean; detalle?: string }> {
   const [usuario, d] = await Promise.all([requireAlgunModulo(modulosDe(destino), true), paraEscribir(destino)]);
   if ("error" in d) return d;
@@ -641,9 +688,12 @@ export async function enviarAdjuntoChat(
       { id: usuario.id, nombre: autor },
     ),
   );
+  const envio = claveDeEnvioValida(claveDeEnvio);
   if (r.error) {
-    await quitar();
     const deVentana = esErrorDeVentana(r.error);
+    // Con una clave, el servidor se queda con el archivo y lo sigue reintentando; si no se pudo guardar (o ya estaba guardado de un intento anterior), este se borra como siempre.
+    const guardado = envio ? await guardarOtroParaReintento(supabase, d, destino, usuario, { clave: envio, tipo: "archivo", texto: textoPie, error: r.error, deVentana, ruta, nombreArchivo: nombreMostrado }) : false;
+    if (!guardado) await quitar();
     if (deVentana && abierta)
       return { error: "iComfly no dejó enviar el archivo aunque la ventana de 24 h está abierta. Vuelve a intentarlo en un momento.", detalle: r.error };
     return {
@@ -657,6 +707,7 @@ export async function enviarAdjuntoChat(
     await Promise.all([
       yaNoEstaSinLeer(supabase, d).catch(() => undefined),
       conversacionDeEnvio(supabase, d).then((c) => alResponderEnIcomfly(supabase, d.tiendaId, c)).catch(() => undefined),
+      envio ? cerrarSalida(supabase, envio, "enviado").catch(() => undefined) : undefined,
       registrarAuditoria({ accion: "chat_tienda_media", entidad: "tiendas", entidadId: d.tiendaId, detalle: `${d.tiendaNombre}: envió ${clase.tipo} por WhatsApp (iComfly) ${deDonde(destino)}` }).catch(() => undefined),
     ]);
   });
@@ -680,7 +731,7 @@ async function validarYEnviarPlantilla(
   telefono: string,
   plantilla: { nombre: string; idioma: string; valores: string[] },
   persona: { id: string; nombre: string },
-): Promise<{ nombre: string } | { error: string }> {
+): Promise<{ nombre: string } | { error: string; deIcomfly?: { texto: string; valores: string[] } }> {
   const lista = await plantillasAprobadas(supabase, tiendaId);
   if (!Array.isArray(lista)) return lista;
   const p = lista.find(
@@ -703,13 +754,15 @@ async function validarYEnviarPlantilla(
     { nombre: p.nombre, idioma: p.idioma, valores, cuerpo: p.cuerpo },
     persona,
   );
-  if (r.error) return { error: r.error };
+  // Solo un fallo al mandarla a iComfly se puede reintentar; una plantilla mal armada no.
+  if (r.error) return { error: r.error, deIcomfly: { texto: rellenarPlantilla(p.cuerpo, valores), valores } };
   return { nombre: p.nombre };
 }
 
 export async function enviarPlantillaChat(
   destino: DestinoChat,
   plantilla: { nombre: string; idioma: string; valores: string[] },
+  claveDeEnvio?: string,
 ): Promise<{ error?: string }> {
   const [usuario, d] = await Promise.all([requireAlgunModulo(modulosDe(destino), true), paraEscribir(destino)]);
   if ("error" in d) return d;
@@ -718,9 +771,14 @@ export async function enviarPlantillaChat(
     id: usuario.id,
     nombre: usuario.nombre || usuario.email,
   });
-  if ("error" in res) return res;
+  const envio = claveDeEnvioValida(claveDeEnvio);
+  if ("error" in res) {
+    if (envio && res.deIcomfly) await guardarOtroParaReintento(supabase, d, destino, usuario, { clave: envio, tipo: "plantilla", texto: res.deIcomfly.texto, error: res.error, deVentana: esErrorDeVentana(res.error), plantilla: { nombre: plantilla.nombre, idioma: plantilla.idioma, valores: res.deIcomfly.valores } });
+    return { error: res.error };
+  }
   after(async () => {
     await Promise.all([
+      envio ? cerrarSalida(supabase, envio, "enviado").catch(() => undefined) : undefined,
       yaNoEstaSinLeer(supabase, d).catch(() => undefined),
       conversacionDeEnvio(supabase, d).then((c) => alResponderEnIcomfly(supabase, d.tiendaId, c)).catch(() => undefined),
       registrarAuditoria({ accion: "chat_tienda_plantilla", entidad: "tiendas", entidadId: d.tiendaId, detalle: `${d.tiendaNombre}: plantilla «${res.nombre}» por WhatsApp (iComfly)` }).catch(() => undefined),
@@ -789,7 +847,7 @@ export async function iniciarConversacionChat(datos: {
     id: usuario.id,
     nombre: usuario.nombre || usuario.email,
   });
-  if ("error" in res) return res;
+  if ("error" in res) return { error: res.error };
   await registrarAuditoria({
     accion: "chat_tienda_iniciar",
     entidad: "tiendas",
@@ -1167,11 +1225,17 @@ export async function descartarSalidaPendiente(clave: string): Promise<{ error?:
  * Se cerró o se recargó la página con un texto sin enviar: el navegador lo manda aquí para que el servidor lo termine de enviar. Antes de mandarlo mira que no haya salido ya, así que
  * si el envío sí alcanzó a llegar no se duplica.
  */
-export async function guardarSalidaAlCerrar(destino: DestinoChat, texto: string, claveDeEnvio: string): Promise<{ error?: string }> {
+export async function guardarSalidaAlCerrar(destino: DestinoChat, texto: string, claveDeEnvio: string, plantilla?: { nombre: string; idioma: string; valores: string[] }): Promise<{ error?: string }> {
   const usuario = await requireAlgunModulo(modulosDe(destino), true);
   const envio = claveDeEnvioValida(claveDeEnvio);
   const limpio = String(texto ?? "").trim();
   if (!envio || !limpio || limpio.length > 4000) return { error: "No es un mensaje válido." };
+  // Una plantilla sin enviar también: se valida su forma (el servidor la vuelve a repasar al mandarla).
+  const pl =
+    plantilla && typeof plantilla.nombre === "string" && typeof plantilla.idioma === "string" && Array.isArray(plantilla.valores) && plantilla.valores.length <= 20
+      ? { nombre: plantilla.nombre.slice(0, 120), idioma: plantilla.idioma.slice(0, 20), valores: plantilla.valores.map((v) => String(v ?? "").slice(0, 1000)) }
+      : null;
+  if (plantilla && !pl) return { error: "No es un mensaje válido." };
   const d = await paraEscribir(destino);
   if ("error" in d) return { error: d.error };
   const supabase = createServiceClient();
@@ -1188,6 +1252,7 @@ export async function guardarSalidaAlCerrar(destino: DestinoChat, texto: string,
     estado: "pendiente",
     error: "Se cerró la página antes de saber si salió.",
     enSegundos: 90,
+    ...(pl ? { tipo: "plantilla" as const, plantilla: pl, incierto: true } : {}),
   });
   return ok ? {} : { error: "No se pudo guardar." };
 }
