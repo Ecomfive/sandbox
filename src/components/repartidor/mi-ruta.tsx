@@ -80,7 +80,7 @@ export function MiRuta({
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1.5">
             <EstadoConexion />
-            <ActualizarRuta />
+            <ActualizarRuta enPausa={buscando || !!llamando} />
           </div>
         </div>
         <div className="flex flex-col gap-1.5">
