@@ -5,6 +5,7 @@ import { QUIEN_PAGA } from "@/lib/compras/pagos-finanzas";
 import { after } from "next/server";
 import { leerAlAbrir, soloLoTocado } from "@/lib/compras/cambios-ficha";
 import { activarTareasDeLlegada } from "@/lib/crm/tareas-servidor";
+import { errorFaltaParaCotizar, faltaDeFicha, leerNotas, pideFichaAlCotizar, textoFalta } from "@/lib/proveedor/especificaciones";
 import { rutaPropia, rutaEnCarpeta } from "@/lib/seguridad/ruta-almacen";
 import { createServiceClient } from "@/lib/supabase/server";
 import { hoyPanama } from "@/lib/af4/fecha";
@@ -398,6 +399,33 @@ export async function vistaPreviaCompra(clave: string): Promise<{ codigo: string
   };
 }
 
+/**
+ * Pasar una compra a «Cotizado» desde Por cotizar o Enviado a cotización pide la foto real y las notas del producto (31 dic 2026, pedido de Hernán), igual que en el portal de Shen Zhen. Las notas
+ * solo las lleva una compra que está en su portal: a las demás se les pide la foto. Devuelve el aviso con lo que falta, o null. `fotoNueva`: la foto que se está guardando con el mismo cambio.
+ */
+async function faltaParaCotizado(compras: { id: string; etapa: string }[], etapa: string, fotoNueva?: string | null): Promise<string | null> {
+  const ids = compras.filter((c) => pideFichaAlCotizar(c.etapa, etapa)).map((c) => c.id);
+  if (!ids.length) return null;
+  const supabase = createServiceClient();
+  const [{ data: filas, error }, { data: pedidos, error: errorPedidos }] = await Promise.all([
+    supabase.from("wms_compras").select("id, numero, foto_url").in("id", ids),
+    supabase.from("proveedor_pedidos").select("compra_id, foto_real_ruta, notas_producto").eq("visible", true).in("compra_id", ids),
+  ]);
+  if (error || errorPedidos) return "No se pudo revisar la foto real y las notas del producto. Inténtalo de nuevo.";
+  const porCompra = new Map((pedidos ?? []).map((p) => [p.compra_id as string, p]));
+  const faltan = (filas ?? []).flatMap((c) => {
+    const p = porCompra.get(c.id as string);
+    const foto = (fotoNueva === undefined ? (c.foto_url as string | null) : fotoNueva) ?? (p?.foto_real_ruta as string | null | undefined);
+    const falta = faltaDeFicha(foto, p ? leerNotas(p.notas_producto) : "sin portal");
+    return falta.length ? [{ numero: numeroOC(Number(c.numero)), falta }] : [];
+  });
+  if (!faltan.length) return null;
+  const pista = faltan.some((f) => f.falta.includes("notas")) ? " Las notas las escribe Shen Zhen en su portal, al cotizar." : "";
+  if (compras.length === 1) return `${errorFaltaParaCotizar(faltan[0].falta)}${pista}`;
+  const lista = faltan.slice(0, 5).map((f) => `${f.numero} (${textoFalta(f.falta)})`).join("; ");
+  return `No se cambió ninguna. Para pasar a Cotizado falta en ${faltan.length === 1 ? "1 compra" : `${faltan.length} compras`}: ${lista}${faltan.length > 5 ? "…" : ""}.${pista}`;
+}
+
 /** Edita cualquier dato de una compra ya creada — todo junto, desde su ficha. */
 export async function actualizarCompra(formData: FormData): Promise<{ error?: string; aviso?: string }> {
   const usuario = await requireModuloEscritura("compras");
@@ -452,6 +480,8 @@ export async function actualizarCompra(formData: FormData): Promise<{ error?: st
     tocados = r.cambios;
     choques.push(...r.choques);
   }
+  const sinFicha = actual ? await faltaParaCotizado([{ id, etapa: actual.etapa }], etapa, tocados.foto_url) : null;
+  if (sinFicha) return { error: sinFicha };
   const { qty_total, monto_total, ...resto } = tocados;
   // Con productos vinculados, la cantidad y el monto los calcula el bloque «Productos»: el formulario no los pisa.
   const { count: lineas } = await supabase.from("wms_compra_items").select("id", { count: "exact", head: true }).eq("compra_id", id);
@@ -552,6 +582,8 @@ export async function actualizarCampoCompra(
   const { data } = await supabase.from("wms_compras").select(`${def.columna}, etapa, estado, tipo, pais_id, via_envio, fecha_envio, planificacion`).eq("id", id).maybeSingle();
   const actual = data as unknown as Record<string, unknown> | null;
   if (!actual) return { error: "La compra ya no existe." };
+  const sinFicha = campo === "etapa" ? await faltaParaCotizado([{ id, etapa: String(actual.etapa) }], String(normalizado.valor)) : null;
+  if (sinFicha) return { error: sinFicha };
 
   if (def.soloSinProductos) {
     const { count } = await supabase.from("wms_compra_items").select("id", { count: "exact", head: true }).eq("compra_id", id);
@@ -641,6 +673,9 @@ export async function actualizarCampoComprasLote(
   const objetivo = unicos.filter((id) => actuales.has(id) && !conProductos.has(id));
   const omitidas = unicos.length - objetivo.length;
   if (objetivo.length === 0) return { error: def.soloSinProductos && conProductos.size ? "Con productos vinculados, esto se calcula de ellos." : "Las compras ya no existen.", omitidas };
+
+  const sinFicha = campo === "etapa" ? await faltaParaCotizado(objetivo.map((id) => ({ id, etapa: String(actuales.get(id)!.etapa) })), String(normalizado.valor)) : null;
+  if (sinFicha) return { error: sinFicha };
 
   const ahora = new Date().toISOString();
   const nuevoValor = (id: string): ValorCampo => {

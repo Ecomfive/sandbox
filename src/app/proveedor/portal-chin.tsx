@@ -17,7 +17,7 @@ import { Ventana } from "@/components/ui/ventana";
 import { cambioDeUnidades, unitarioDesdeTotal } from "@/lib/proveedor/cotizacion";
 import { clavePlazo, type PedidoPortal } from "@/lib/proveedor/datos";
 import { hojaCotizados, hojaEnviados, hojaPorCotizar, hojaProduccion, type ContextoExcel } from "@/lib/proveedor/excel-portal";
-import { especificacionesEnIdioma, faltaDeFicha, textoEspecificaciones } from "@/lib/proveedor/especificaciones";
+import { faltaDeFicha } from "@/lib/proveedor/especificaciones";
 import { diaPanama, hoyPanama, horaPanama } from "@/lib/proveedor/fechas";
 import type { LineaHistorial } from "@/lib/proveedor/historial";
 import { HistorialIcon } from "@/lib/nav-icons";
@@ -29,7 +29,7 @@ import { estadoTransito, textoPlazo, type Plazo } from "@/lib/proveedor/transito
 import type { EtiquetaPedido } from "@/lib/proveedor/etiquetas-datos";
 import { cambiarIdiomaProveedor, cotizarPedido, historialPedidoProveedor, marcarVistoPorProveedor } from "./actions";
 import { PanelCajas, type ResultadoCajas } from "./panel-cajas";
-import { PanelFicha } from "./panel-ficha";
+import { CampoNotas, PanelFicha } from "./panel-ficha";
 import { useFotoReal } from "./usar-foto-real";
 import { FormularioClave } from "./cambiar-clave";
 import { PagosChin } from "./pagos-chin";
@@ -97,9 +97,9 @@ function PortalChinContenido({ cuenta, pedidos, plazos, fotosReales, etiquetas, 
   const [etiquetasDe, setEtiquetasDe] = useState(etiquetas ?? {});
   // Las cajas y la etiqueta: «Marcar enviado» (en producción) o corregirlas (ya enviado).
   const [cajasDe, setCajasDe] = useState<{ p: PedidoPortal; modo: "enviar" | "editar" } | null>(null);
-  // La foto real y las especificaciones: desde su columna o, si faltan, al tocar «Marcar enviado» (después sigue con las cajas).
-  const [fichaDe, setFichaDe] = useState<{ p: PedidoPortal; paraEnviar: boolean } | null>(null);
-  const abrirFicha = soloLectura ? null : (p: PedidoPortal) => setFichaDe({ p, paraEnviar: false });
+  // La foto real y las notas del producto de lo ya cotizado, en producción o enviado.
+  const [fichaDe, setFichaDe] = useState<PedidoPortal | null>(null);
+  const abrirFicha = soloLectura ? null : setFichaDe;
   const [tab, setTabEstado] = useState<Tab>(tabInicial === "pagos" && !pagos ? "cotizar" : (tabInicial ?? "cotizar"));
   const seleccion = useSeleccion();
   const setTab = (t: Tab) => {
@@ -180,7 +180,7 @@ function PortalChinContenido({ cuenta, pedidos, plazos, fotosReales, etiquetas, 
       )}
 
       {tab === "cotizar" && conFiltro(de("por_cotizar").length, <PorCotizar pedidos={de("por_cotizar")} alCotizar={soloLectura ? null : setCotizando} />)}
-      {tab === "cotizado" && conFiltro(de("cotizado").length, <Cotizados pedidos={de("cotizado")} fotos={fotos} alCorregir={soloLectura ? null : setCotizando} />)}
+      {tab === "cotizado" && conFiltro(de("cotizado").length, <Cotizados pedidos={de("cotizado")} fotos={fotos} alAbrirFicha={abrirFicha} alCorregir={soloLectura ? null : setCotizando} />)}
       {tab === "produccion" &&
         conFiltro(
           de("produccion").length,
@@ -188,7 +188,7 @@ function PortalChinContenido({ cuenta, pedidos, plazos, fotosReales, etiquetas, 
             pedidos={de("produccion")}
             fotos={fotos}
             soloLectura={soloLectura}
-            alMarcarEnviado={(p) => (faltaDeFicha(p.fotoRealRuta, p.especificaciones).length ? setFichaDe({ p, paraEnviar: true }) : setCajasDe({ p, modo: "enviar" }))}
+            alMarcarEnviado={(p) => setCajasDe({ p, modo: "enviar" })}
             alAbrirFicha={abrirFicha}
             alEditar={soloLectura ? null : setCotizando}
           />,
@@ -216,16 +216,13 @@ function PortalChinContenido({ cuenta, pedidos, plazos, fotosReales, etiquetas, 
       )}
       {fichaDe && (
         <PanelFicha
-          key={`${fichaDe.p.id}-ficha`}
-          p={fichaDe.p}
-          fotoReal={fichaDe.p.fotoRealRuta || fichaDe.p.etapa === "enviado" ? (fotos[fichaDe.p.id] ?? null) : null}
-          paraEnviar={fichaDe.paraEnviar}
+          key={`${fichaDe.id}-ficha`}
+          p={fichaDe}
+          fotoReal={fotos[fichaDe.id] ?? null}
           alCerrar={() => setFichaDe(null)}
-          alTerminar={({ especificaciones, fotoRealRuta, preview }) => {
-            const cambios = { especificaciones, fotoRealRuta };
-            cambiar(fichaDe.p.id, cambios);
-            if (preview) setFotos((f) => ({ ...f, [fichaDe.p.id]: preview }));
-            if (fichaDe.paraEnviar) setCajasDe({ p: { ...fichaDe.p, ...cambios }, modo: "enviar" });
+          alTerminar={({ notasProducto, fotoRealRuta, preview }) => {
+            cambiar(fichaDe.id, { notasProducto, fotoRealRuta });
+            if (preview) setFotos((f) => ({ ...f, [fichaDe.id]: preview }));
             setFichaDe(null);
           }}
         />
@@ -461,7 +458,17 @@ function PorCotizar({ pedidos, alCotizar }: { pedidos: PedidoPortal[]; alCotizar
   );
 }
 
-function Cotizados({ pedidos, fotos, alCorregir }: { pedidos: PedidoPortal[]; fotos: Record<string, string>; alCorregir: ((p: PedidoPortal) => void) | null }) {
+function Cotizados({
+  pedidos,
+  fotos,
+  alAbrirFicha,
+  alCorregir,
+}: {
+  pedidos: PedidoPortal[];
+  fotos: Record<string, string>;
+  alAbrirFicha: ((p: PedidoPortal) => void) | null;
+  alCorregir: ((p: PedidoPortal) => void) | null;
+}) {
   const { t, idioma, numero, tr } = useIdioma();
   const hoja = hojaCotizados(pedidos, useContextoExcel(), fotos);
   const [ahora] = useState(() => Date.now());
@@ -489,6 +496,7 @@ function Cotizados({ pedidos, fotos, alCorregir }: { pedidos: PedidoPortal[]; fo
               { texto: t.colPorUnidad, derecha: true },
               { texto: t.colTotal, derecha: true },
               { texto: t.colFotoReal },
+              { texto: t.colEspecificaciones },
               { texto: t.colEstado },
               { texto: "" },
             ]}
@@ -521,9 +529,7 @@ function Cotizados({ pedidos, fotos, alCorregir }: { pedidos: PedidoPortal[]; fo
                   </td>
                   <td className={`${claseTdLista} text-right tabular-nums`}>{dinero(p.costoUnitario, 2)}</td>
                   <td className={`${claseTdLista} text-right tabular-nums`}>{dinero(p.montoTotal)}</td>
-                  <td className={claseTdLista}>
-                    <Foto url={fotos[p.id] ?? null} nombre={tr(p.producto)} real />
-                  </td>
+                  <CeldasFicha p={p} foto={fotos[p.id] ?? null} alAbrir={alAbrirFicha} />
                   <td className={claseTdLista}>
                     <Badge tone="warning">{t.esperaEcomfive}</Badge>
                   </td>
@@ -542,11 +548,10 @@ function Cotizados({ pedidos, fotos, alCorregir }: { pedidos: PedidoPortal[]; fo
   );
 }
 
-/** La foto real y las especificaciones de una fila (dos celdas), con lo que falta y el botón para completarlas (apagado en el Tablero de Ecomfive). */
+/** La foto real y las notas del producto («Especificaciones») de una fila (dos celdas), con lo que falta y el botón para completarlas (apagado en el Tablero de Ecomfive). */
 function CeldasFicha({ p, foto, alAbrir }: { p: PedidoPortal; foto: string | null; alAbrir: ((p: PedidoPortal) => void) | null }) {
-  const { t, tr, idioma } = useIdioma();
-  const falta = faltaDeFicha(foto, p.especificaciones);
-  const texto = textoEspecificaciones(p.especificaciones, idioma);
+  const { t, tr } = useIdioma();
+  const falta = faltaDeFicha(foto, p.notasProducto);
   const boton = falta.length ? t.completarFicha : t.editarFicha;
   return (
     <>
@@ -554,7 +559,7 @@ function CeldasFicha({ p, foto, alAbrir }: { p: PedidoPortal; foto: string | nul
         <Foto url={foto} nombre={tr(p.producto)} real />
       </td>
       <td className={`${claseTdLista} max-w-[17rem] min-w-[10rem] text-[13px] whitespace-normal`}>
-        {texto && <span className="block tabular-nums">{texto}</span>}
+        {p.notasProducto && <span className="block whitespace-pre-line">{tr(p.notasProducto)}</span>}
         {falta.length > 0 && <span className="block text-xs text-muted-foreground">{t.fichaFalta(falta.map((f) => t.fichaCampos[f]))}</span>}
         <button
           type="button"
@@ -586,9 +591,7 @@ function EnProduccion({
   alEditar: ((p: PedidoPortal) => void) | null;
 }) {
   const { t } = useIdioma();
-  // En producción solo cuenta la foto que subió Shen Zhen: es la que hace falta para marcar el envío.
-  const propias = Object.fromEntries(pedidos.flatMap((p) => (p.fotoRealRuta && fotos[p.id] ? [[p.id, fotos[p.id]]] : [])));
-  const hoja = hojaProduccion(pedidos, useContextoExcel(), propias);
+  const hoja = hojaProduccion(pedidos, useContextoExcel(), fotos);
   return (
     <Tarjeta
       titulo={t.produccionTitulo}
@@ -622,7 +625,7 @@ function EnProduccion({
           />
           <tbody>
             {pedidos.map((p) => (
-              <FilaProduccion key={p.id} p={p} foto={propias[p.id] ?? null} soloLectura={soloLectura} alMarcarEnviado={alMarcarEnviado} alAbrirFicha={alAbrirFicha} alEditar={alEditar} />
+              <FilaProduccion key={p.id} p={p} foto={fotos[p.id] ?? null} soloLectura={soloLectura} alMarcarEnviado={alMarcarEnviado} alAbrirFicha={alAbrirFicha} alEditar={alEditar} />
             ))}
           </tbody>
         </Tabla>
@@ -818,6 +821,7 @@ function PanelCotizar({ p, fotoReal, alCerrar, alCotizar }: { p: PedidoPortal; f
   const [unidades, setUnidades] = useState(String(p.unidades ?? p.unidadesPedidas ?? ""));
   const [total, setTotal] = useState(corrigiendo && p.montoTotal ? String(p.montoTotal) : "");
   const [comentario, setComentario] = useState(p.comentarioProveedor ?? "");
+  const [notas, setNotas] = useState(p.notasProducto ?? "");
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { foto, subiendo, elegirFoto } = useFotoReal(p.id, setError);
@@ -828,13 +832,16 @@ function PanelCotizar({ p, fotoReal, alCerrar, alCotizar }: { p: PedidoPortal; f
   async function enviar() {
     setError(null);
     if (!uds || !Number(total)) return setError(t.errorFaltaPrecio);
+    // Para pasar a «Cotizado» hacen falta la foto real y las notas; corregir lo que ya avanzó no las pide.
+    const falta = corrigiendo ? [] : faltaDeFicha(foto?.ruta ?? fotoReal, notas.trim());
+    if (falta.length) return setError(t.fichaFalta(falta.map((f) => t.fichaCampos[f])));
     setGuardando(true);
-    const r = await cotizarPedido(p.id, { unidades, montoTotal: total, comentario, fotoRuta: foto?.ruta ?? null });
+    const r = await cotizarPedido(p.id, { unidades, montoTotal: total, comentario, notas, fotoRuta: foto?.ruta ?? null });
     setGuardando(false);
     if (r.error) return setError(errorEn(r.error));
     const montoTotal = Math.round(Number(total) * 100) / 100;
     alCotizar(
-      { unidades: uds, unidadesPedidas: p.unidadesPedidas, montoTotal, costoUnitario: unitarioDesdeTotal(montoTotal, uds), comentarioProveedor: comentario.trim() || null, ...(foto ? { fotoRealRuta: foto.ruta } : {}) },
+      { unidades: uds, unidadesPedidas: p.unidadesPedidas, montoTotal, costoUnitario: unitarioDesdeTotal(montoTotal, uds), comentarioProveedor: comentario.trim() || null, notasProducto: notas.trim() || null, ...(foto ? { fotoRealRuta: foto.ruta } : {}) },
       foto?.preview ?? null,
     );
     mostrarToast(corrigiendo ? t.correccionOk : t.cotizacionOk);
@@ -916,12 +923,16 @@ function PanelCotizar({ p, fotoReal, alCerrar, alCotizar }: { p: PedidoPortal; f
           </div>
         </div>
         <label className="flex flex-col gap-1">
-          <span className={labelClass}>{t.fotoProductoReal}</span>
-          <input type="file" accept="image/*" disabled={subiendo || guardando} onChange={(e) => elegirFoto(e.target.files?.[0])} className="text-[13px]" />
+          <span className={labelClass}>
+            {t.fotoProductoReal}
+            {!corrigiendo && <span aria-hidden="true"> *</span>}
+          </span>
+          <input type="file" accept="image/*" required={!corrigiendo && !fotoReal} disabled={subiendo || guardando} onChange={(e) => elegirFoto(e.target.files?.[0])} className="text-[13px]" />
           <span className="text-xs text-muted-foreground" aria-live="polite">
             {subiendo ? t.subiendoFoto : foto ? t.fotoLista : fotoReal ? t.yaSubiste : t.pistaFoto}
           </span>
         </label>
+        <CampoNotas valor={notas} alCambiar={setNotas} obligatorio={!corrigiendo} />
         <label className="flex flex-col gap-1">
           <span className={labelClass}>{t.comentario}</span>
           <textarea value={comentario} maxLength={600} rows={3} onChange={(e) => setComentario(e.target.value)} placeholder={t.ejemploComentario} className={fieldClass} />
@@ -1006,8 +1017,7 @@ function VentanaHistorial({ p, soloLectura, alCerrar }: { p: PedidoPortal; soloL
     if (v === null) return null;
     if (l.tipo === "etapa") return ETAPA[v] ?? v;
     if (l.tipo === "envio" || l.tipo === "llegada") return /^\d{4}-\d{2}-\d{2}/.test(v) ? fecha(v.slice(0, 10)) : v;
-    if (l.tipo === "especificaciones") return especificacionesEnIdioma(v, idioma);
-    if (l.tipo === "nota" || l.tipo === "pagos") return traducciones[v.trim()] ?? tr(v);
+    if (l.tipo === "nota" || l.tipo === "pagos" || l.tipo === "especificaciones") return traducciones[v.trim()] ?? tr(v);
     return v;
   };
   const quien = (l: LineaHistorial) => (l.lado === "proveedor" ? (l.autor ?? "—") : (l.autor ?? "Ecomfive"));

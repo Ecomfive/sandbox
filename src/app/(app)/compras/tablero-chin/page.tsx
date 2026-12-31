@@ -99,8 +99,8 @@ export default async function TableroChinPage({ searchParams }: { searchParams: 
           cambios: await cargarCambiosRegistro(supabase, espejo.proveedor.id),
         };
 
-  // Lo que escribe Shen Zhen (comentarios de cotización), traducido al español.
-  const traducciones = await traducirTextos(supabase, activos.map((p) => p.comentarioProveedor), "es");
+  // Lo que escribe Shen Zhen (comentarios de cotización y notas del producto), traducido al español.
+  const traducciones = await traducirTextos(supabase, activos.flatMap((p) => [p.comentarioProveedor, p.notasProducto]), "es");
 
   // Las cuentas del proveedor solo las ve (y las crea y administra) un administrador.
   const filaCuenta = filasCuentas?.[0];

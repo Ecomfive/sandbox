@@ -2,14 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { hojaCotizados, hojaEnviados, hojaPagos, hojaPorCotizar, hojaProduccion, type ContextoExcel } from "./excel-portal";
 import type { PedidoPortal } from "./datos";
-import { SIN_ESPECIFICACIONES } from "./especificaciones";
 import { CAMPOS_REGISTRO, type FilaRegistro } from "./registro-pagos";
 import { TEXTOS } from "./textos";
 
 const pedido = (extra: Partial<PedidoPortal> = {}): PedidoPortal => ({
   id: "p1", compraId: "c1", referencia: "OC-1088", producto: "Cepillo de vapor", fotoReferencia: null, paisCodigo: "PA", via: "mar", modalidad: "FCL", etapa: "produccion",
   unidadesPedidas: 1000, unidades: 960, montoTotal: 2400, costoUnitario: 2.5, notaParaProveedor: "Urgente", fechaEnvio: "2026-10-01", fechaLlegada: null, primerPago: null, fechaPago1: null,
-  segundoPago: null, fechaPago2: null, pagadoAProveedor: null, fotoRealRuta: null, especificaciones: SIN_ESPECIFICACIONES, comentarioProveedor: "Caja de 48", cotizadoEn: null, actualizadoEn: "2026-10-20T00:00:00Z",
+  segundoPago: null, fechaPago2: null, pagadoAProveedor: null, fotoRealRuta: null, notasProducto: null, comentarioProveedor: "Caja de 48", cotizadoEn: null, actualizadoEn: "2026-10-20T00:00:00Z",
   anticipoMonto: null, confirmadoEn: "2026-10-20T15:30:00Z", prioridad: null, etapaDesde: null, cajas: null, etiquetasRutas: [], ...extra,
 });
 const ctx = (idioma: "es" | "zh"): ContextoExcel => ({ t: TEXTOS[idioma], tr: (s) => (s ? (idioma === "zh" ? `ZH ${s}` : s) : ""), via: (p) => `${p.via === "aire" ? "Aéreo" : "Marítimo"} ${p.modalidad ?? ""}`.trim() });
@@ -49,15 +48,18 @@ test("cada hoja abre con la foto de referencia; Cotizados también lleva la real
   assert.equal(hojaCotizados([pedido()], ctx("es")).filas[0].celdas[1], null, "sin foto real, la celda va vacía");
 });
 
-test("en producción y enviado van la foto real y las especificaciones", () => {
-  const p = pedido({ especificaciones: { contenidoCantidad: 60, contenidoUnidad: "softgels", peso: 90, largo: 6, ancho: 6, alto: 11 } });
+test("en cotizado, producción y enviado van la foto real y las notas del producto", () => {
+  const p = pedido({ notasProducto: "60 sg, frasco" });
   const fotos = { p1: "https://firmada/real.jpg" };
   for (const h of [hojaProduccion([p], ctx("es"), fotos), hojaEnviados([{ p, dias: 1, plazo: "", estado: "" }], ctx("es"), {}, fotos)]) {
     coherente(h);
     const i = h.columnas.findIndex((c) => c.titulo === TEXTOS.es.colFotoReal);
-    assert.deepEqual(h.filas[0].celdas.slice(i, i + 2), ["https://firmada/real.jpg", "60 softgels · 90 g · 6 × 6 × 11 cm"]);
+    assert.deepEqual(h.filas[0].celdas.slice(i, i + 2), ["https://firmada/real.jpg", "60 sg, frasco"]);
   }
-  assert.equal(hojaProduccion([p], ctx("zh")).filas[0].celdas.at(-1), "60 软胶囊 (softgels) · 90 g · 6 × 6 × 11 cm");
+  assert.equal(hojaProduccion([p], ctx("zh")).filas[0].celdas.at(-1), "ZH 60 sg, frasco");
+  const cot = hojaCotizados([p], ctx("es"));
+  coherente(cot);
+  assert.equal(cot.filas[0].celdas[cot.columnas.findIndex((c) => c.titulo === TEXTOS.es.colEspecificaciones)], "60 sg, frasco");
 });
 
 test("números y fechas van como valores: la confirmación en día de Panamá", () => {

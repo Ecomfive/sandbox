@@ -143,8 +143,8 @@ export function faltantesDe(d: { lugar: Lugar; aprobado: boolean; fotos: number;
 export function textoParaPublicar(d: {
   nombre: string;
   sku: string;
-  /** El contenido neto que anotó el proveedor («60 cápsulas»). */
-  presentacion?: string | null;
+  /** Las notas del producto que escribió el proveedor. */
+  notas?: string | null;
   precio: string;
   precioSugerido: string;
   categorias: readonly string[];
@@ -159,7 +159,7 @@ export function textoParaPublicar(d: {
   return [
     `Nombre: ${d.nombre}`,
     `SKU: ${d.sku}`,
-    d.presentacion ? `Presentación: ${d.presentacion}` : null,
+    d.notas ? `Notas del proveedor: ${d.notas}` : null,
     `Precio de venta: ${d.precio}`,
     `Precio sugerido: ${d.precioSugerido}`,
     d.categorias.length ? `Categoría: ${d.categorias.join(", ")}` : null,

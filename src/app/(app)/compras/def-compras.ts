@@ -2,7 +2,6 @@ import { colorQuienPaga, QUIEN_PAGA } from "@/lib/compras/pagos-finanzas";
 import { colorPrioridad, PRIORIDADES } from "@/lib/compras/plazos";
 import { SIN_VALOR, type DefTabla } from "@/lib/tabla/motor";
 import { opcionesQuienPaga } from "@/lib/compras/pagos-finanzas";
-import type { Especificaciones } from "@/lib/proveedor/especificaciones";
 
 export interface FilaCompra {
   id: string;
@@ -44,8 +43,8 @@ export interface FilaCompra {
   cajasProveedor: number | null;
   /** Cuántas imágenes de la etiqueta de las cajas subió el proveedor (se ven en la ficha de la compra). */
   etiquetasCajas: number;
-  /** Contenido neto, peso y medidas de una unidad que anotó el proveedor en su portal (migración 1266); null si no anotó nada. */
-  especificaciones: Especificaciones | null;
+  /** «Notas del producto» que escribió el proveedor en su portal, en español (migración 1278); null si no escribió nada. */
+  especificaciones: string | null;
   /** La compra está en el portal de un proveedor: ahí se anotan las cajas y la etiqueta (las puede anotar también el equipo). */
   conPortal: boolean;
   montoTotal: number | null;

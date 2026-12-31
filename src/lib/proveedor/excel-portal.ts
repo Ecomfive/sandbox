@@ -1,9 +1,8 @@
 import type { PedidoPortal } from "./datos";
 import { diaPanama } from "./fechas";
-import { textoEspecificaciones } from "./especificaciones";
 import type { CeldaExcel, ColumnaExcel } from "./excel";
 import { COLUMNA_HOJA, TIPO_CAMPO, type CampoRegistro, type FilaRegistro } from "./registro-pagos";
-import { TEXTOS, type Textos } from "./textos";
+import type { Textos } from "./textos";
 
 // Qué columnas y qué filas lleva el Excel de cada pestaña del portal del proveedor (28 oct 2026): las mismas que se ven en pantalla, en el
 // idioma de la persona, pero con los números y las fechas como valores (no como texto con «$» o «12 nov»). Puro: la pantalla le pasa los
@@ -32,6 +31,7 @@ export interface HojaExcel {
 const dia = (momento: string | null) => (momento ? diaPanama(momento) : null);
 
 const columnaFoto = (titulo: string): ColumnaExcel => ({ titulo, tipo: "imagen", ancho: 11 });
+const columnaNotas = (t: Textos): ColumnaExcel => ({ titulo: t.colEspecificaciones, tipo: "texto", ancho: 40 });
 
 /** Foto, producto, código y destino: lo que abre cada pestaña de pedidos. */
 const columnasBase = (t: Textos): ColumnaExcel[] => [
@@ -62,18 +62,19 @@ export function hojaCotizados(pedidos: PedidoPortal[], c: ContextoExcel, fotos: 
       { titulo: c.t.colUnidades, tipo: "entero" },
       { titulo: c.t.colPorUnidad, tipo: "dinero" },
       { titulo: c.t.colTotal, tipo: "dinero" },
+      columnaNotas(c.t),
       { titulo: c.t.colComentario, tipo: "texto", ancho: 44 },
     ],
     filas: pedidos.map((p) => {
       const [foto, ...base] = celdasBase(p, c);
-      return { id: p.id, celdas: [foto, fotos[p.id] ?? null, ...base, p.unidadesPedidas, p.unidades, p.costoUnitario, p.montoTotal, c.tr(p.comentarioProveedor)] };
+      return { id: p.id, celdas: [foto, fotos[p.id] ?? null, ...base, p.unidadesPedidas, p.unidades, p.costoUnitario, p.montoTotal, c.tr(p.notasProducto) || null, c.tr(p.comentarioProveedor)] };
     }),
   };
 }
 
-/** La foto real y las especificaciones, en el idioma de la hoja. */
-const columnasFicha = (t: Textos): ColumnaExcel[] => [columnaFoto(t.colFotoReal), { titulo: t.colEspecificaciones, tipo: "texto", ancho: 40 }];
-const celdasFicha = (p: PedidoPortal, c: ContextoExcel, fotos: Record<string, string>): CeldaExcel[] => [fotos[p.id] ?? null, textoEspecificaciones(p.especificaciones, c.t === TEXTOS.zh ? "zh" : "es") || null];
+/** La foto real y las notas del producto. */
+const columnasFicha = (t: Textos): ColumnaExcel[] => [columnaFoto(t.colFotoReal), columnaNotas(t)];
+const celdasFicha = (p: PedidoPortal, c: ContextoExcel, fotos: Record<string, string>): CeldaExcel[] => [fotos[p.id] ?? null, c.tr(p.notasProducto) || null];
 
 export function hojaProduccion(pedidos: PedidoPortal[], c: ContextoExcel, fotos: Record<string, string> = {}): HojaExcel {
   return {

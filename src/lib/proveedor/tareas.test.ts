@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PedidoPortal } from "./datos";
-import { SIN_ESPECIFICACIONES } from "./especificaciones";
 import type { CuotaPorPagar } from "./resumen-pagos";
 import { conteoTareas, tareasChin, type EntradaTareas } from "./tareas";
 
@@ -29,7 +28,7 @@ const pedido = (p: Partial<PedidoPortal>): PedidoPortal => ({
   segundoPago: null,
   fechaPago2: null,
   pagadoAProveedor: null,
-  fotoRealRuta: null, especificaciones: SIN_ESPECIFICACIONES,
+  fotoRealRuta: null, notasProducto: null,
   comentarioProveedor: null,
   cotizadoEn: "2026-10-17T10:00:00Z",
   actualizadoEn: "2026-10-17T10:00:00Z",

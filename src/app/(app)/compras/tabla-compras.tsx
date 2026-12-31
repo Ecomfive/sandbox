@@ -52,7 +52,6 @@ import { FichaCompra } from "./ficha-compra";
 import { EditorCajasCompra } from "./editor-cajas-compra";
 import { diasEntre, enGrupo, estaAbierta, estaAtrasada, hoy, umbralesTransito, type Grupo } from "./calculos-compras";
 import { BarraPlazo, MarcaPrioridad } from "@/components/compras/plazo-prioridad";
-import { textoEspecificaciones } from "@/lib/proveedor/especificaciones";
 import { etiquetaPrioridad, ordenPrioridad, plazoDeCompra, plazoTransitoDe, textoPlazoEtapa, type EstadoPlazo } from "@/lib/compras/plazos";
 import { useListasEspacio } from "@/components/espacio-contexto";
 
@@ -269,8 +268,8 @@ function columnas(
     // Solo lectura: las anota el proveedor en su portal (30 dic 2026), al lado de la foto real que sube ahí mismo.
     col("especificaciones", "Especificaciones", {
       ocultable: true,
-      clase: "min-w-44 max-w-64 whitespace-normal tabular-nums",
-      render: (c) => textoEspecificaciones(c.especificaciones) || <span className="text-muted-foreground">—</span>,
+      clase: "min-w-44 max-w-64 whitespace-pre-line",
+      render: (c) => c.especificaciones ?? <span className="text-muted-foreground">—</span>,
     }),
     {
       id: "nombre",
