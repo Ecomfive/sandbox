@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import { headers } from "next/headers";
 import { SinRuedaEnNumeros } from "@/components/sin-rueda-en-numeros";
+import { VersionNueva } from "@/components/version-nueva";
+import { versionDelServidor } from "@/lib/version-nueva";
 import "./globals.css";
 
 const inter = Inter({
@@ -36,6 +38,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full bg-background text-foreground">
         <SinRuedaEnNumeros />
         {children}
+        <VersionNueva version={versionDelServidor()} />
       </body>
     </html>
   );

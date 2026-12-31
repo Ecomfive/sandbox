@@ -35,4 +35,5 @@ export const PUERTAS_PERMITIDAS: readonly PuertaPermitida[] = [
     funcion: "setPlataformaActual",
     motivo: "Solo guarda la cookie de preferencia (Dropi o Drop) en el navegador de quien llama; no lee ni cambia datos de la base.",
   },
+  { archivo: "src/app/api/version/route.ts", funcion: "GET", motivo: "Solo dice qué versión está publicada, el mismo dato que ya va en el HTML de la página de entrar; no lee la base ni datos de nadie." },
 ];
