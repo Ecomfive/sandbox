@@ -561,7 +561,7 @@ async function cuentaDeCarga(supabase: Supabase, deSesion: CuentaRepartidor, dia
   if (!fichas) return { error: "No se pudieron leer tus pedidos. Vuelve a probar." };
   const pedida = String(datos.get("ficha") ?? "");
   const ficha = fichas.length === 1 && !pedida ? fichas[0] : fichas.find((f) => f.courier === pedida);
-  if (fichas.length && !ficha) return { error: "Toca «Actualizar» en Mi ruta y envía el cierre de cada carga por separado." };
+  if (fichas.length && !ficha) return { error: "Cierra la app, vuelve a abrirla y envía el cierre de cada carga por separado." };
   return { cuenta: ficha ? cuentaDeFicha(deSesion, ficha.courier) : deSesion };
 }
 

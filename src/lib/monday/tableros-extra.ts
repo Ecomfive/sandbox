@@ -75,7 +75,7 @@ export async function descubrirTablerosNuevos(supabase: SupabaseClient, tableroP
 
 /**
  * Lee los tableros de los repartidores que alcancen antes de `limite`. Sin la migración 0282 o sin tableros, no hace nada. Con `solo`, lee nada más esos
- * tableros y no busca nuevos (30 dic 2026: el botón «Actualizar» de la app del delivery lee el suyo, `leer-repartidor.ts`).
+ * tableros y no busca nuevos (30 dic 2026: la app del delivery lee el suyo, `leer-repartidor.ts`).
  */
 export async function sincronizarTablerosExtra(supabase: SupabaseClient, limite: number, solo?: readonly string[]): Promise<string> {
   if (!(await mondayConfigurado())) return "";
