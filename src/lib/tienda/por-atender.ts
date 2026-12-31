@@ -197,11 +197,40 @@ export function soloCortesiaDesde(mensajes: readonly MensajeChat[], marca: { en:
   return nuevos.length > 0 && nuevos.every((m) => esCortesia(m.texto));
 }
 
+/** Lo que en un mensaje del cliente suena a consulta o a un pedido: un signo de pregunta o las palabras con que se pregunta, se reclama o se pide un cambio. */
+const SUENA_A_CONSULTA = /cuando|cuanto|donde|cual\b|cuales|puedo|pueden|puedes|podria|podrian|podemos|quiero|queria|quisiera|necesito|necesitaria|ayuda|cambiar|cambio\b|cancelar|cancelen|anular|reclamo|problema|error\b|equivoc|garantia|devol|reembols|factura|rastre|numero de guia|no (me )?(ha )?(llego|llega|han|he recib)|no recib|todavia no|aun no|demor|tard(a|o)|urgente|molest|queja/;
+export const sueleSerConsulta = (texto: string | null | undefined): boolean => {
+  const t = SIN_TILDES(String(texto ?? "")).toLowerCase();
+  return /[?¿]/.test(t) || SUENA_A_CONSULTA.test(t);
+};
+
+/**
+ * ¿Hay algo que el cliente pidió o preguntó **antes** de esos «ok gracias» finales y que ninguna persona ha contestado? (31 dic 2026, pedido de Jhokser: leer los mensajes anteriores, no solo el último.)
+ * Se miran los mensajes del cliente desde la última vez que una persona del equipo le escribió (o desde el principio del chat): si alguno es una consulta, un pedido o algo que no es texto (una foto, un
+ * audio, un documento), el chat sigue pendiente aunque el bot ya haya respondido y lo último sea solo cortesía. Lo que el cliente contesta a una pregunta del bot («casa blanca cerca del súper») no cuenta.
+ */
+export function consultaSinPersonaAntes(mensajes: readonly MensajeChat[]): boolean {
+  const reales = mensajes.filter((m) => !/note|nota/i.test(m.tipo));
+  let i = reales.length - 1;
+  while (i >= 0 && reales[i].de === "cliente") i--; // la cola de mensajes del cliente (los «ok gracias»)
+  for (; i >= 0; i--) {
+    const m = reales[i];
+    if (escribioUnaPersona(m)) return false;
+    if (m.de !== "cliente") continue;
+    // Una foto, un audio, un video o un documento (aunque traiga un pie de foto) es algo que una persona debe ver; un sticker o una reacción no.
+    if (!/^(text|button|interactive|reaction|sticker)?$/i.test(m.tipo ?? "")) return true;
+    const texto = m.texto?.trim() ?? "";
+    if (!esCortesia(texto) && sueleSerConsulta(texto)) return true;
+  }
+  return false;
+}
+
 /**
  * ¿Lo que el cliente escribió sin respuesta (sus mensajes seguidos al final del chat) es solo cortesía («ok gracias»)? Para marcar el chat como leído solo al abrirlo (16 dic 2026,
- * pedido de Jhokser): una pregunta, un dato, una foto o un audio no cuentan, ahí manda una persona.
+ * pedido de Jhokser): una pregunta, un dato, una foto o un audio no cuentan, ahí manda una persona. Y desde el 31 dic 2026 tampoco si, antes de esos «gracias», quedó una consulta que ninguna
+ * persona respondió (aunque el bot sí): `consultaSinPersonaAntes`.
  */
-export const soloCortesiaAlFinal = (mensajes: readonly MensajeChat[]): boolean => soloCortesiaDesde(mensajes, { en: null, mensaje: null });
+export const soloCortesiaAlFinal = (mensajes: readonly MensajeChat[]): boolean => soloCortesiaDesde(mensajes, { en: null, mensaje: null }) && !consultaSinPersonaAntes(mensajes);
 
 /**
  * ¿Alguien marcó el chat como leído y el cliente no ha vuelto a escribir? Con la hora del último mensaje se compara con la marca; sin hora, vale mientras

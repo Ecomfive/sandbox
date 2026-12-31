@@ -12,10 +12,17 @@ test("un producto que coincide por nombre y por foto se une sin preguntar", () =
   assert.equal(r.seguro, "a");
 });
 
-test("solo por nombre (foto distinta) va a la IA, no se une solo", () => {
-  const r = buscarCandidatos("Aretes de germanio magnético para mujer", H2, [P("a", "Aretes Magnético de germanio para mujer", H1)]);
+test("solo por nombre (foto distinta) va a la IA, no se une solo, si el nombre no tiene palabras raras", () => {
+  const r = buscarCandidatos("Aretes de germanio magnético para mujer", H2, [P("a", "Aretes Magnético de germanio para mujer", H1), P("b", "Collar de germanio magnético mujer", H2), P("c", "Pulsera germanio mujer", H2), P("d", "Aretes magnético mujer acero", H2)]);
   assert.equal(r.seguro, null);
-  assert.deepEqual(r.paraIA.map((c) => c.id), ["a"]);
+  assert.equal(r.probable, null);
+  assert.ok(r.paraIA.map((c) => c.id).includes("a"));
+});
+
+test("con palabras raras y la misma medida se une aunque la foto sea un banner (Liver y Gluco Gone de Kenku)", () => {
+  const catalogo = [P("liver", "Liver Cleanse & Detox Apoyo Para Desintoxicacion 70Cap", H1), P("gluco", "Gotas Gluco Gone Clean Nutra Natural 60ml", H1), P("otro", "Gotas Vitamina D Natural 30ml", H2)];
+  assert.equal(buscarCandidatos("LIVER – Soporte y Limpieza Hepática Natural (70 Cápsulas)", H2, catalogo).probable, "liver");
+  assert.equal(buscarCandidatos("Berberina en Gotas GLUCO GONE – Fórmula 5 en 1 para el Bienestar Diario (60 ml)", H2, catalogo).probable, "gluco");
 });
 
 test("solo por foto (nombre distinto) también va a la IA", () => {
@@ -30,8 +37,8 @@ test("dos productos que coinciden por nombre y foto no se unen solos", () => {
 });
 
 test("un pack o combo no se une por parecido, ni se compara con un combo", () => {
-  assert.deepEqual(buscarCandidatos("Crema Nida pack 2x1", H1, [P("a", "Crema Nida", H1)]), { seguro: null, paraIA: [] });
-  assert.deepEqual(buscarCandidatos("Crema Nida", H1, [P("c", "Crema Nida", H1, "https://f/c", true)]), { seguro: null, paraIA: [] });
+  assert.deepEqual(buscarCandidatos("Crema Nida pack 2x1", H1, [P("a", "Crema Nida", H1)]), { seguro: null, probable: null, paraIA: [] });
+  assert.deepEqual(buscarCandidatos("Crema Nida", H1, [P("c", "Crema Nida", H1, "https://f/c", true)]), { seguro: null, probable: null, paraIA: [] });
 });
 
 test("sin foto del sistema no hay nada que comparar con la IA", () => {

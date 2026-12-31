@@ -180,7 +180,7 @@ export function SkuShopify({
                       Quedó unido a <span className="font-mono">{u.codigo}</span> · {u.productoNombre}
                     </span>
                     <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                      <Pastilla tono={u.metodo === "nombre" ? "neutro" : u.metodo === "foto" ? "exito" : "aviso"}>{u.metodo === "nombre" ? "Nombre igual" : u.metodo === "foto" ? "Nombre y foto" : "La IA vio las fotos"}</Pastilla>
+                      <Pastilla tono={u.metodo === "nombre" ? "neutro" : u.metodo === "foto" ? "exito" : "aviso"}>{u.metodo === "nombre" ? "Nombre igual" : u.metodo === "foto" ? "Nombre y foto" : u.metodo === "palabras" ? "Palabras y medida" : "La IA vio las fotos"}</Pastilla>
                       {momento(new Date(u.en).toISOString())}
                     </span>
                   </span>
