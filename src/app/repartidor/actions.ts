@@ -16,7 +16,9 @@ import { COLUMNAS_PAGO, type PagoDePedido } from "@/lib/tienda/pago-anticipado";
 import { leerRecogido, motivoNoRecogidoDespacho } from "@/lib/despacho/avisos-repartidor";
 import { leerPrecioCliente } from "@/lib/despacho/otro-precio";
 import { avisarPrecio, quitarAvisoPrecio } from "@/lib/despacho/aviso-precio-servidor";
-import { AVISO_PRACTICA, enPractica } from "@/lib/despacho/practica";
+import { AVISO_PRACTICA, enPractica, esCuentaPrueba } from "@/lib/despacho/practica";
+import { adelantoActivoPara, bloqueoAdelanto, enHorarioConciliacion, esEstadoAdelanto, esFinDeSemana, esFormaAdelanto, etiquetaFormaAdelanto, leerMontoAdelanto } from "@/lib/despacho/pago-adelanto";
+import { avisarAdelanto, modoAdelanto, quitarAvisoAdelanto, hrefAdelanto } from "@/lib/despacho/adelanto-delivery-servidor";
 import { carpetaDepositos, nombreDeposito } from "@/lib/despacho/depositos";
 import { depositosGuardados } from "@/lib/despacho/depositos-servidor";
 import { registrarCaso } from "@/lib/postventa/servidor";
@@ -235,6 +237,94 @@ export async function pedirOtroPrecio(itemId: string, datos: FormData): Promise<
   return {};
 }
 
+/**
+ * «El cliente pagó por adelantado» (31 dic 2026, pedido de María José; armado y apagado hasta encenderlo en Cuentas de repartidores): la foto del comprobante,
+ * el monto (el total del envío) y la forma. Lunes a viernes queda «por confirmar» y le llega el aviso a Conciliación; sábado y domingo, «se valida el lunes».
+ * Con «no ha caído» se puede mandar otro comprobante. Nada se entrega hasta que salga en verde (o, el fin de semana, con la foto del pago en el banco).
+ */
+export async function avisarPagoAdelantado(itemId: string, datos: FormData): Promise<Resultado> {
+  const r = await filaDelRepartidor(itemId);
+  if ("error" in r) return r;
+  const { supabase, cuenta, fila } = r;
+  const modo = await modoAdelanto(supabase);
+  if (!adelantoActivoPara(modo, esCuentaPrueba(cuenta))) return { error: "Todavía no se usa: mándalo al grupo de WhatsApp, como siempre." };
+  if (!("adelanto_estado" in fila)) return { error: "Falta correr en Supabase la migración 1276 (pago por adelantado)." };
+  if (fila.estado && fila.estado !== "RECOLECTADO") return { error: "Ese pedido ya está marcado." };
+  if (tipoReparto(fila.forma_pago as string | null)) return { error: "En un cambio, retiro o complemento no se usa: pregunta a Despacho." };
+  const actual = esEstadoAdelanto(fila.adelanto_estado) ? fila.adelanto_estado : null;
+  if (actual && actual !== "no_cayo") return { error: actual === "confirmado" ? "Ese pago ya está confirmado: puedes entregar." : "Ya lo enviaste: espera la respuesta aquí mismo." };
+  // Lo que se cobra: el total del envío o, si atención al cliente aprobó otro precio, ese.
+  if (fila.precio_estado === "pendiente") return { error: "Primero espera la respuesta del precio." };
+  const porCobrar = Math.round(Number(fila.precio_estado === "aprobado" && fila.precio_aprobado != null ? fila.precio_aprobado : (fila.por_cobrar ?? 0)) * 100) / 100;
+  if (!(porCobrar > 0)) return { error: "Este pedido no tiene nada por cobrar." };
+  const monto = leerMontoAdelanto(datos.get("monto"));
+  if (monto === null) return { error: "Escribe el monto que pagó el cliente." };
+  if (Math.abs(monto - porCobrar) >= 0.005) return { error: `El pago por adelantado tiene que ser por el total (${porCobrar.toFixed(2)}). Si pagó otro monto, pregunta a Despacho.` };
+  const forma = datos.get("forma_adelanto");
+  if (!esFormaAdelanto(forma)) return { error: "Elige cómo pagó: Yappy o transferencia." };
+  if (forma === "yappy") {
+    const tienda = etiquetaLimpia("tienda", fila.tienda_texto as string | null);
+    const { cuentas } = await cargarCuentasPago(supabase);
+    if (!formasDelPedido(tienda, { yappy: cuentas[grupoDeTienda(tienda)].yappy, usaMipos: false }).includes("yappy")) return { error: "Esta tienda no cobra por Yappy: tiene que ser transferencia." };
+  }
+  const f = datos.get("foto_adelanto");
+  if (!(f instanceof File) || !f.size) return { error: "Sube la foto del comprobante: sin ella no se puede enviar." };
+  const ext = TIPOS[f.type];
+  if (!ext) return { error: "El comprobante tiene que ser una foto (JPG, PNG, WEBP, HEIC) o PDF." };
+  if (f.size > 10 * 1024 * 1024) return { error: "La foto pasa de 10 MB." };
+  const ruta = `${itemId}/adelanto-${crypto.randomUUID()}.${ext}`;
+  const { error: eFoto } = await supabase.storage.from(BUCKET).upload(ruta, f, { contentType: f.type, upsert: false });
+  if (eFoto) return { error: "No se pudo subir la foto. Revisa la señal y vuelve a probar." };
+  const ahora = new Date();
+  const finDeSemana = esFinDeSemana(ahora);
+  // Pedido fuera del horario de Carmen (entre semana): el respaldo lo recibe de una vez.
+  const respaldoYa = !finDeSemana && !enHorarioConciliacion(ahora);
+  const { data: hecho, error } = await supabase
+    .from("mon_despachos")
+    .update({
+      adelanto_estado: finDeSemana ? "fin_semana" : "por_confirmar",
+      adelanto_orden_id: (fila.orden_id as string | null) ?? null,
+      adelanto_monto: monto,
+      adelanto_forma: forma,
+      adelanto_foto: `storage:${ruta}`,
+      adelanto_pedido_en: ahora.toISOString(),
+      adelanto_pedido_por: cuenta.nombre,
+      adelanto_de_fin_semana: finDeSemana,
+      adelanto_observacion: null,
+      adelanto_resuelto_por_nombre: null,
+      adelanto_resuelto_en: null,
+      adelanto_respaldo_en: respaldoYa ? ahora.toISOString() : null,
+      adelanto_foto_banco: null,
+    })
+    .eq("item_id", itemId)
+    .or("adelanto_estado.is.null,adelanto_estado.eq.no_cayo")
+    .select("item_id");
+  if (error) return { error: "No se pudo enviar. Vuelve a probar." };
+  if (!hecho?.length) return { error: "Ya lo enviaste: espera la respuesta aquí mismo." };
+  await registrar(
+    supabase,
+    itemId,
+    cuenta,
+    `El cliente pagó por adelantado: $${monto.toFixed(2)} por ${etiquetaFormaAdelanto(forma).toLowerCase()}, con el comprobante. ${finDeSemana ? "Fin de semana: se valida el lunes." : "Enviado a Conciliación para confirmar."}`,
+  );
+  if (!finDeSemana) {
+    const prueba = modo === "prueba";
+    after(async () => {
+      const s = createServiceClient();
+      const { data: o } = fila.orden_id ? await s.from("ven_ordenes").select("numero").eq("id", fila.orden_id as string).maybeSingle() : { data: null };
+      // Si quedó pendiente un aviso de un comprobante anterior («no ha caído»), se quita: este es el nuevo.
+      await quitarAvisoAdelanto(s, hrefAdelanto(itemId));
+      await avisarAdelanto(
+        s,
+        { itemId, numero: String(o?.numero ?? fila.numero_pedido ?? "").replace(/^#/, "") || "sin número", tienda: etiquetaLimpia("tienda", fila.tienda_texto as string | null), delivery: cuenta.nombre, monto, forma, prueba },
+        respaldoYa,
+      );
+    });
+  }
+  revalidatePath("/repartidor");
+  return {};
+}
+
 type Parcial = { plan: Extract<ReturnType<typeof planParcial>, { entregados: unknown }>; cambiosFila: Record<string, unknown>; ordenes: Map<string, Record<string, unknown>> };
 
 const estaPagado = (o: Record<string, unknown>) => {
@@ -330,6 +420,19 @@ export async function entregarPedido(itemId: string, datos: FormData): Promise<R
   const fila: Record<string, unknown> = parcial ? { ...r.fila, ...parcial.cambiosFila } : r.fila;
   const forma = datos.get("forma");
   const pagado = forma === "previo";
+  // «El cliente pagó por adelantado» (31 dic 2026): confirmado, se entrega sin cobrar y con el comprobante que ya está; del fin de semana, con la foto del
+  // pago en la app del banco del cliente. Mientras espera (o si no cayó), no se entrega de ninguna forma.
+  const conAdelanto = forma === "adelanto";
+  const estadoAdelanto = esEstadoAdelanto(fila.adelanto_estado) ? fila.adelanto_estado : null;
+  const fotoBanco = datos.get("foto_banco");
+  const traeFotoBanco = fotoBanco instanceof File && fotoBanco.size > 0;
+  if (conAdelanto && !estadoAdelanto) return { error: "Este pedido no tiene pago por adelantado: elige cómo pagó el cliente." };
+  if (estadoAdelanto) {
+    if (!conAdelanto) return { error: bloqueoAdelanto(estadoAdelanto, false) ?? "Este pedido tiene un pago por adelantado: entrégalo con ese pago." };
+    const bloqueo = bloqueoAdelanto(estadoAdelanto, traeFotoBanco);
+    if (bloqueo) return { error: bloqueo };
+    if (parcial) return { error: "Con pago por adelantado se entrega todo el envío." };
+  }
   // Un cambio, retiro o complemento (28 dic 2026): su forma de pago en Envíos Delivery es el tipo de reparto y se queda así (con ella se le paga al
   // repartidor la tarifa de cambio y Cambios y reembolsos sabe qué fue); antes se pisaba con EFECTIVO y se pagaba como entrega. Sin nada que cobrar,
   // se entrega «sin cobro»; si cobra (el envío), cómo pagó va en el comentario.
@@ -339,16 +442,16 @@ export async function entregarPedido(itemId: string, datos: FormData): Promise<R
   // Siempre, no solo con «previo pago» (28 dic 2026): con «efectivo» y $0 se entregaba un pedido que todavía espera a Conciliación.
   const bloqueo = bloqueoPorPago(await pagoDeLaFila(supabase, fila), pagado);
   if (bloqueo) return { error: bloqueo };
-  if (!pagado && !sinCobro && !esFormaPago(forma)) return { error: "Elige cómo pagó el cliente." };
+  if (!pagado && !sinCobro && !conAdelanto && !esFormaPago(forma)) return { error: "Elige cómo pagó el cliente." };
   // La forma tiene que ser de las que le salen en ese pedido (28 dic 2026): Nuvo no cobra por Yappy; MiPOS solo con punto de venta y nunca en ClickSi.
-  if (!pagado && !sinCobro && esFormaPago(forma)) {
+  if (!pagado && !sinCobro && !conAdelanto && esFormaPago(forma)) {
     const tienda = etiquetaLimpia("tienda", fila.tienda_texto as string | null);
     const [{ cuentas }, usaMipos] = await Promise.all([cargarCuentasPago(supabase), usaMiposDe(supabase, cuenta.courier)]);
     if (!formasDelPedido(tienda, { yappy: cuentas[grupoDeTienda(tienda)].yappy, usaMipos }).includes(forma)) {
       return { error: forma === "yappy" ? "Esta tienda no cobra por Yappy: efectivo o transferencia." : forma === "mipos" ? "En este pedido no se cobra con punto de venta." : "Elige cómo pagó el cliente." };
     }
   }
-  const t = pagado || sinCobro ? "0" : String(datos.get("monto") ?? "").trim().replace(/[$\s,]/g, "");
+  const t = pagado || sinCobro ? "0" : conAdelanto ? String(fila.adelanto_monto ?? "") : String(datos.get("monto") ?? "").trim().replace(/[$\s,]/g, "");
   const monto = t ? Number(t) : NaN;
   if (!Number.isFinite(monto) || monto < 0 || monto > 100_000) return { error: "Escribe el monto cobrado." };
   // El comentario del repartidor (25 nov 2026: en lugar del número de comprobante, y también en efectivo).
@@ -357,11 +460,12 @@ export async function entregarPedido(itemId: string, datos: FormData): Promise<R
   const propinaCruda = String(datos.get("propina") ?? "").trim().replace(/[$\s]/g, "").replace(",", ".");
   const propina = propinaCruda ? Number(propinaCruda) : 0;
   if (!Number.isFinite(propina) || propina < 0 || propina > 100) return { error: "Revisa la propina (de $0 a $100)." };
-  const escrito = [escritoRepartidor, propina > 0 ? `$${(Math.round(propina * 100) / 100).toFixed(2).replace(/\.00$/, "")} PROPINA` : ""].filter(Boolean).join(" · ") || null;
+  const notaAdelanto = conAdelanto ? (estadoAdelanto === "fin_semana" ? "PAGO POR ADELANTADO (fin de semana: se valida el lunes; foto del pago en el banco)" : `PAGO POR ADELANTADO confirmado${fila.adelanto_resuelto_por_nombre ? ` por ${fila.adelanto_resuelto_por_nombre}` : ""}`) : "";
+  const escrito = [notaAdelanto, escritoRepartidor, propina > 0 ? `$${(Math.round(propina * 100) / 100).toFixed(2).replace(/\.00$/, "")} PROPINA` : ""].filter(Boolean).join(" · ") || null;
   // El comprobante es de esta entrega (31 dic 2026): las fotos que la fila ya traía de Monday no cuentan; solo si se corrige algo ya entregado desde aquí.
   const traeFoto = datos.getAll("foto").some((a) => a instanceof File && a.size > 0);
   const yaTiene = fila.estado === "ENTREGADO" && ((fila.comprobantes as string[] | null) ?? []).length > 0;
-  if (!pagado && !sinCobro && forma !== "efectivo" && !traeFoto && !yaTiene) return { error: "Toma la foto del comprobante: sin ella no se puede confirmar." };
+  if (!pagado && !sinCobro && !conAdelanto && forma !== "efectivo" && !traeFoto && !yaTiene) return { error: "Toma la foto del comprobante: sin ella no se puede confirmar." };
   // Cambio o retiro (29 dic 2026, App 6): «¿Te lo entregó?». Sí, con la foto del producto anterior (lo protege); no, con el motivo.
   const recoge = (tipo === "CAMBIO" || tipo === "RETIRO") && "recogido" in fila;
   const recogido = recoge ? leerRecogido(datos.get("recogido"), datos.get("motivo_recogido"), datos.get("otro_recogido")) : null;
@@ -381,9 +485,24 @@ export async function entregarPedido(itemId: string, datos: FormData): Promise<R
   const fotos = await subirFotos(supabase, itemId, (fila.comprobantes as string[] | null) ?? [], datos);
   if ("error" in fotos) return fotos;
   if (fotoRecogido) fotos.lista = [...fotos.lista, fotoRecogido].slice(-10);
+  // El comprobante del pago por adelantado ya estaba: va con la entrega (y, el fin de semana, la foto del pago en el banco del cliente).
+  if (conAdelanto) {
+    let banco: string | null = null;
+    if (traeFotoBanco) {
+      const ext = TIPOS[(fotoBanco as File).type];
+      if (!ext || ext === "pdf") return { error: "La foto del pago en el banco tiene que ser JPG, PNG, WEBP o HEIC." };
+      if ((fotoBanco as File).size > 10 * 1024 * 1024) return { error: "La foto pasa de 10 MB." };
+      const ruta = `${itemId}/banco-${crypto.randomUUID()}.${ext}`;
+      const { error: eFoto } = await supabase.storage.from(BUCKET).upload(ruta, fotoBanco as File, { contentType: (fotoBanco as File).type, upsert: false });
+      if (eFoto) return { error: "No se pudo subir la foto. Revisa la señal y vuelve a probar." };
+      banco = `storage:${ruta}`;
+      await supabase.from("mon_despachos").update({ adelanto_foto_banco: banco }).eq("item_id", itemId);
+    }
+    fotos.lista = [...new Set([...fotos.lista, fila.adelanto_foto as string | null, banco].filter((x): x is string => !!x))].slice(-10);
+  }
   const devueltas = parcial ? await crearDevueltas(supabase, cuenta, r.fila, parcial) : [];
   if (parcial && devueltas === null) return { error: "No se pudo guardar lo que no se entregó. Vuelve a probar." };
-  const comoPago = pagado ? PREVIO_PAGO : sinCobro ? null : FORMAS_PAGO.find((f) => f.id === forma)!.etiqueta;
+  const comoPago = pagado ? PREVIO_PAGO : sinCobro ? null : conAdelanto ? etiquetaFormaAdelanto(fila.adelanto_forma as string | null) : FORMAS_PAGO.find((f) => f.id === forma)!.etiqueta;
   const etiqueta = tipo ?? comoPago ?? PREVIO_PAGO;
   // En un cambio o retiro, lo que escribe se suma a lo que ya decía la fila («CAMBIO: Retirar: … · Entregar: …»), sin borrarlo.
   const nuevo = tipo && comoPago && comoPago !== PREVIO_PAGO ? [`Cobró $${monto.toFixed(2)} por ${comoPago}`, escrito].filter(Boolean).join(" · ") : escrito;

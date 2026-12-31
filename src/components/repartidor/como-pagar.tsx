@@ -6,6 +6,7 @@ import { useToast } from "@/components/ui/toast";
 import { useListasEspacio } from "@/components/espacio-contexto";
 import { avisoDe, cobraConPuntoDeVenta, opcionesDePago, textoParaCompartir, type CuentaPago, type GrupoPago } from "@/lib/despacho/como-pagar";
 import { colorTienda } from "@/lib/despacho/tiendas-app";
+import { REGLAS_ADELANTO } from "@/lib/despacho/pago-adelanto";
 import { NavRepartidor } from "./piezas";
 
 export type CuentaConQr = CuentaPago & { qrUrl: string | null };
@@ -15,7 +16,7 @@ export type CuentaConQr = CuentaPago & { qrUrl: string | null };
  * cliente. Un botón por tienda, en su color; con Yappy, el QR para escanear; si no, el aviso grande «… no cobra por Yappy»; la cuenta para
  * transferencia con «Copiar», el aviso en rojo de ACH Express y «Compartir por WhatsApp». Desde un pedido sale solo su tienda (31 dic 2026): que nadie cobre un Yappy en Nuvo.
  */
-export function ComoPagar({ cuentas, delPedido, volver, puntoVenta }: { cuentas: CuentaConQr[]; /** Las tiendas y la cuenta del pedido del que viene; null desde el menú. */ delPedido: { tiendas: string[]; grupo: GrupoPago } | null; volver: string | null; /** Tiene punto de venta: cobra con tarjeta en todas menos ClickSi. */ puntoVenta: boolean }) {
+export function ComoPagar({ cuentas, delPedido, volver, puntoVenta, reglasAdelanto = false }: { /** Las reglas del pago por adelantado (31 dic 2026): solo con el interruptor encendido para esta cuenta. */ reglasAdelanto?: boolean; cuentas: CuentaConQr[]; /** Las tiendas y la cuenta del pedido del que viene; null desde el menú. */ delPedido: { tiendas: string[]; grupo: GrupoPago } | null; volver: string | null; /** Tiene punto de venta: cobra con tarjeta en todas menos ClickSi. */ puntoVenta: boolean }) {
   const { mostrarToast } = useToast();
   const { principal } = useListasEspacio();
   const opciones = opcionesDePago(cuentas, delPedido);
@@ -115,6 +116,18 @@ export function ComoPagar({ cuentas, delPedido, volver, puntoVenta }: { cuentas:
           </>
         ) : (
           <p className="m-0 rounded-[14px] border border-[#e3e3e3] bg-white px-3.5 py-3 text-sm text-[#636363]">Todavía no está la cuenta de {c.nombre} para transferencia. Avísale a Despacho.</p>
+        )}
+
+        {/* Las reglas del pago por adelantado (31 dic 2026, pedido de María José), en la app y no solo en el grupo. */}
+        {reglasAdelanto && (
+          <details className="rounded-[14px] border border-primario bg-primario-suave px-3.5 py-3 text-[#5b2386]">
+            <summary className="cursor-pointer text-sm font-bold">Reglas: el cliente pagó por adelantado</summary>
+            <ol className="m-0 mt-2 flex flex-col gap-1.5 pl-5 text-[13px]">
+              {REGLAS_ADELANTO.map((r) => (
+                <li key={r}>{r}</li>
+              ))}
+            </ol>
+          </details>
         )}
       </div>
 

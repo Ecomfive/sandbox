@@ -8,6 +8,9 @@ import { esDeLaCuenta } from "@/lib/despacho/cuenta-repartidor";
 import { fechasRapidas, primerDiaVisible, puedeMarcar } from "@/lib/despacho/panel-repartidor";
 import { requireRepartidor } from "@/lib/despacho/sesion-repartidor";
 import { createServiceClient } from "@/lib/supabase/server";
+import { modoAdelanto } from "@/lib/despacho/adelanto-delivery-servidor";
+import { adelantoActivoPara, esFinDeSemana } from "@/lib/despacho/pago-adelanto";
+import { esCuentaPrueba } from "@/lib/despacho/practica";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +31,8 @@ export default async function PaginaPedidoRepartidor({ params, searchParams }: {
   const ruta = await cargarRuta(supabase, deFicha, dia);
   const pedido = ruta.pedidos.find((p) => p.itemId === item);
   if (!pedido) notFound();
+  // «El cliente pagó por adelantado» (31 dic 2026): apagado hasta encenderlo en Cuentas de repartidores.
+  const adelantoActivo = adelantoActivoPara(await modoAdelanto(supabase), esCuentaPrueba(cuenta));
   const { marcar } = await searchParams;
   return (
     <FichaPedidoRepartidor
@@ -37,6 +42,8 @@ export default async function PaginaPedidoRepartidor({ params, searchParams }: {
       seMarca={puedeMarcar(dia, hoy)}
       delivery={cuenta.nombre.split(/\s+/)[0] || cuenta.nombre}
       marcar={marcar === "POSPUESTO" || marcar === "FALLIDO" ? marcar : null}
+      adelantoActivo={adelantoActivo}
+      finDeSemana={esFinDeSemana(Date.now())}
     />
   );
 }

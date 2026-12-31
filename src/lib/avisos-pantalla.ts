@@ -1,7 +1,7 @@
 // Avisos personales en pantalla (17 nov 2026, pedido de Hernán): algunos avisos «Para ti» (los de `notificaciones_usuario`) salen además como una tarjeta que aparece en cualquier página,
 // como el aviso de «Nuevo pedido», con lo principal y un botón que lleva a donde se gestiona. Lógica pura, con prueba.
 
-import { PREFIJO_PRECIO } from "./avisos-urgentes";
+import { PREFIJO_RESPONDE } from "./avisos-urgentes";
 
 /**
  * Qué tipos de aviso salen en pantalla. Solo los que alguien tiene que atender (no todos: las menciones, las tareas o los avisos de WhatsApp quedarían en un aviso constante). Para sumar uno,
@@ -20,7 +20,8 @@ import { PREFIJO_PRECIO } from "./avisos-urgentes";
 export const TIPOS_CON_AVISO_EN_PANTALLA: readonly string[] = ["llegada", "remision", "adelanto", "seguridad", "novedad", "sku_shopify", "ia_icomfly", "banco"];
 
 /** «El cliente muestra otro precio» (31 dic 2026, pedido de María José): es de tipo `tarea`, pero el delivery está en la puerta, así que sale en pantalla, en rojo y primero. */
-export const esAvisoDePrecio = (a: { titulo: string }): boolean => a.titulo.startsWith(PREFIJO_PRECIO);
+/** Los que esperan respuesta: «otro precio» y, desde el 31 dic 2026, el pago por adelantado de un delivery (los dos empiezan por «Responde ahora:»). */
+export const esAvisoDePrecio = (a: { titulo: string }): boolean => a.titulo.startsWith(PREFIJO_RESPONDE);
 
 export const esAvisoDePantalla = (tipo: string): boolean => TIPOS_CON_AVISO_EN_PANTALLA.includes(tipo);
 

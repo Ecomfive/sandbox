@@ -7,6 +7,7 @@ import { sonar } from "@/components/tienda/aviso-pedidos-nuevos";
 import { anilloFoco } from "@/components/ui/field";
 import { conPausaAlVolver } from "@/lib/consulta-con-pausa";
 import { RUTA_LISTA_PUERTO } from "@/lib/compras/llegadas-avisos";
+import { PREFIJO_ADELANTO } from "@/lib/avisos-urgentes";
 import { CLAVE_AVISOS_CERRADOS, acomodarTarjetas, esAvisoDePrecio, juntarAvisosDePuerto, leerAvisosCerrados, MAX_TARJETAS, rutaInterna, sinCerrados, sinMostrar, sumarAvisosCerrados, type AvisoEnPantalla } from "@/lib/avisos-pantalla";
 import { leerDelServidor } from "@/lib/lecturas/leer";
 import { marcarAvisoLeido } from "@/lib/menciones-actions";
@@ -128,13 +129,16 @@ export function AvisoPersonal() {
             <div key={t.id} role="alert" className="flex flex-col gap-2 rounded-xl border-2 border-destructive bg-card p-3.5 shadow-lg">
               <div className="flex items-start gap-2">
                 <span className="min-w-0 flex-1 text-base font-bold text-destructive">{t.titulo}</span>
-                <button type="button" aria-label={`Cerrar el aviso: ${t.titulo}`} onClick={() => cerrar(t)} className={`shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted ${anilloFoco}`}>
-                  <CerrarIcon className="h-4 w-4" />
-                </button>
+                {/* El de un pago por adelantado de un delivery no se cierra: se va cuando alguien responde (pedido de María José, 31 dic 2026). */}
+                {!t.titulo.startsWith(PREFIJO_ADELANTO) && (
+                  <button type="button" aria-label={`Cerrar el aviso: ${t.titulo}`} onClick={() => cerrar(t)} className={`shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted ${anilloFoco}`}>
+                    <CerrarIcon className="h-4 w-4" />
+                  </button>
+                )}
               </div>
               {t.texto && <span className="text-sm">{t.texto}</span>}
               {/* No se marca leído al abrirlo: el rojo se quita cuando alguien responde. */}
-              <Link href={rutaInterna(t.href)} onClick={() => quitar(t.id)} className={`rounded-md bg-destructive px-3 py-2.5 text-center text-sm font-bold text-white ${anilloFoco}`}>
+              <Link href={rutaInterna(t.href)} onClick={() => !t.titulo.startsWith(PREFIJO_ADELANTO) && quitar(t.id)} className={`rounded-md bg-destructive px-3 py-2.5 text-center text-sm font-bold text-white ${anilloFoco}`}>
                 Responder ahora
               </Link>
             </div>

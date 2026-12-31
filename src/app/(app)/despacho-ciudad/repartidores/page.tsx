@@ -16,6 +16,8 @@ import { CobroApp, type RepartidorMipos } from "@/components/despacho/cobro-app"
 import { cargarCuentasPago, urlDelQr } from "@/lib/despacho/como-pagar-servidor";
 import { repartidoresParaCuenta } from "@/lib/despacho/panel-repartidor";
 import { gestionaCuentasRepartidor } from "@/lib/despacho/permiso-cuentas";
+import { InterruptorAdelanto } from "@/components/despacho/interruptor-adelanto";
+import { leerModoAdelanto } from "@/lib/despacho/pago-adelanto";
 
 export const metadata = { title: "Cuentas de repartidores" };
 export const dynamic = "force-dynamic";
@@ -38,7 +40,13 @@ export default async function CuentasRepartidoresPage() {
   const entrada = `${urlDelSistema() ?? ""}/login`;
   // Cobro en la app (28 dic 2026): las cuentas de «Cómo pagar» y quién cobra con MiPOS (migración 1244).
   const supabase = createServiceClient();
-  const [pago, plantillas, deliverys] = await Promise.all([cargarCuentasPago(supabase), cargarPlantillasContacto(supabase), supabase.from("despacho_deliverys").select("id, nombre, activo, usa_mipos, couriers").order("nombre")]);
+  const [pago, plantillas, deliverys, config] = await Promise.all([
+    cargarCuentasPago(supabase),
+    cargarPlantillasContacto(supabase),
+    supabase.from("despacho_deliverys").select("id, nombre, activo, usa_mipos, couriers").order("nombre"),
+    // El interruptor del pago por adelantado desde la app (31 dic 2026, migración 1276).
+    supabase.from("mon_config").select("adelanto_app").limit(1).maybeSingle(),
+  ]);
   const cuentasPago = await Promise.all(pago.grupos.map(async (g) => ({ ...pago.cuentas[g], qrUrl: await urlDelQr(supabase, pago.cuentas[g].qrRuta) })));
   const conMipos: RepartidorMipos[] = ((deliverys.data ?? []) as { id: string; nombre: string; activo: boolean | null; usa_mipos: boolean | null }[])
     .filter((d) => d.activo !== false)
@@ -70,6 +78,7 @@ export default async function CuentasRepartidoresPage() {
         <CuentasRepartidores cuentas={cuentas} repartidores={repartidores} nuevos={!listas.principal} entrada={entrada} />
       )}
       {admin && <MensajesContacto plantillas={plantillas} tiendas={await tiendasDeMensaje()} />}
+      {admin && <InterruptorAdelanto modo={leerModoAdelanto(config.data?.adelanto_app)} faltaMigracion={!!config.error} />}
       {admin && <CobroApp cuentas={cuentasPago} repartidores={conMipos} faltaMigracion={pago.faltaMigracion || !!deliverys.error} actualizado={actualizado} />}
     </Pagina>
   );

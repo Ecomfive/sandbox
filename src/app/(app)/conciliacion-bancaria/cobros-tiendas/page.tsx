@@ -15,7 +15,11 @@ import { filtrarUnidades } from "@/lib/finanzas/tiendas-permitidas";
 import { puedeVerPais } from "@/lib/paises-permitidos";
 import { mesElegido, mesesDeReporteria, nombreMes } from "@/lib/reporteria/periodo";
 import { createServiceClient } from "@/lib/supabase/server";
+import { cargarPagosDeliverys } from "@/lib/despacho/adelanto-delivery-datos";
+import { MODULO_RESPALDO_ADELANTO } from "@/lib/despacho/pago-adelanto";
+import { esAdministrador } from "@/lib/permisos/acceso";
 import { CobrosTiendas } from "./cobros-tiendas";
+import { PagosDeliverys } from "./pagos-deliverys";
 
 export const metadata = { title: "Cobros de tiendas" };
 export const dynamic = "force-dynamic";
@@ -50,7 +54,15 @@ export default async function CobrosTiendasPage({ searchParams }: { searchParams
   const mes = meses.includes(pedido) ? pedido : meses[0];
   const datos = await cargarCobros(supabase, tiendas, cuentas, mes);
   if ("faltaMigracion" in datos) return aviso(SIN_MIGRACION_COBROS);
-  const [pendientes, adelantados, aMano] = await Promise.all([pendientesDeCobro(supabase, tiendas), cargarAdelantados(supabase, tiendas), acreditadosAMano(supabase, tiendas)]);
+  const admin = esAdministrador(usuario);
+  const edita = (m: string) => usuario.modulos.includes(m) && !usuario.modulosSoloLectura.includes(m);
+  // Los pagos por adelantado de los deliverys (31 dic 2026): arriba, porque el delivery espera en la puerta. Los del usuario de prueba, solo a administradores.
+  const [pendientes, adelantados, aMano, pagosDeliverys] = await Promise.all([
+    pendientesDeCobro(supabase, tiendas),
+    cargarAdelantados(supabase, tiendas),
+    acreditadosAMano(supabase, tiendas),
+    cargarPagosDeliverys(supabase, admin).catch(() => null),
+  ]);
   // El aviso de la campana abre los pagos por adelantado, con su pedido de primero.
   const verAdelantados = sp.ver === "adelantados";
   const primero = verAdelantados && typeof sp.pedido === "string" ? sp.pedido : null;
@@ -58,6 +70,7 @@ export default async function CobrosTiendasPage({ searchParams }: { searchParams
   return (
     <Pagina ancho="ancha" className="flex flex-col gap-4">
       <EncabezadoPagina titulo="Cobros de tiendas" oculto />
+      {pagosDeliverys && <PagosDeliverys pagos={pagosDeliverys} puedeResponder={!usuario.vistaPrevia && (admin || edita(MODULO_COBROS) || edita(MODULO_RESPALDO_ADELANTO))} />}
       <CobrosTiendas
         key={`${mes}|${verAdelantados}|${primero ?? ""}|${linea ?? cobro ?? ""}`}
         datos={datos}

@@ -2,7 +2,7 @@
 
 import { getUsuarioActual } from "@/lib/auth";
 import { esAvisoDePantalla, HORAS_AVISOS_SIN_LEER, TIPOS_CON_AVISO_EN_PANTALLA, type AvisoEnPantalla } from "@/lib/avisos-pantalla";
-import { PREFIJO_PRECIO } from "@/lib/avisos-urgentes";
+import { PREFIJO_RESPONDE } from "@/lib/avisos-urgentes";
 import { hrefDeAviso } from "@/lib/compras/llegadas-avisos";
 import { RECIBEN_AVISOS_SEGURIDAD } from "@/lib/seguridad/avisos-seguridad-reglas";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -29,7 +29,7 @@ export async function avisosParaPantalla(desde: string | null): Promise<{ avisos
       .eq("usuario_id", usuario.id)
       .is("leida_en", null)
       .eq("tipo", "tarea")
-      .like("titulo", `${PREFIJO_PRECIO}%`)
+      .like("titulo", `${PREFIJO_RESPONDE}%`)
       .gt("creado_en", new Date(Date.now() - HORAS_AVISOS_SIN_LEER * 3_600_000).toISOString())
       .order("creado_en", { ascending: true })
       .limit(10);

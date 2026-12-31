@@ -78,6 +78,7 @@ export const MODULOS: Modulo[] = [
   { clave: "despacho-ciudad", etiqueta: "Envíos Delivery (Gestión de tienda)" },
   { clave: "despacho-ciudad-control", etiqueta: "Envíos Delivery: cierres, pago semanal y fallidos" },
   { clave: "despacho-ciudad-cuentas", etiqueta: "Envíos Delivery: cuentas de los deliverys" },
+  { clave: "cobros-adelanto-delivery", etiqueta: "Pagos por adelantado de los deliverys: confirmar (respaldo)" },
   { clave: "despacho", etiqueta: "Despacho: pistoleo y guías de Servientrega (Gestión de tienda)" },
   { clave: "despacho-devoluciones", etiqueta: "Devoluciones de ciudad (Gestión de tienda)" },
   { clave: "despacho-devoluciones-asesores", etiqueta: "Devoluciones: estado y observaciones de asesores" },

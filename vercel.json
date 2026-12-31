@@ -4,6 +4,10 @@
   ],
   "crons": [
     {
+      "path": "/api/cron/adelantos-delivery",
+      "schedule": "*/5 12-21 * * 1-5"
+    },
+    {
       "path": "/api/cron/alertas-inventario",
       "schedule": "0 12 1,15 * *"
     },

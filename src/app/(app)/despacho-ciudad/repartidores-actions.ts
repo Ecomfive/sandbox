@@ -203,3 +203,21 @@ export async function revisarCierre(cierreId: string, validar: boolean, nota: st
   revalidatePath("/repartidor/cierre");
   return {};
 }
+
+/**
+ * «El cliente pagó por adelantado» desde la app (31 dic 2026): el interruptor. Apagado (siguen con el grupo de WhatsApp), solo el usuario de prueba (los
+ * avisos, solo a administradores) o todos (hacia el 18 ene 2027). Solo administradores.
+ */
+export async function cambiarModoAdelanto(modo: string): Promise<{ error?: string }> {
+  const usuario = await getUsuarioActual();
+  if (!usuario || usuario.vistaPrevia || !esAdministrador(usuario)) return { error: "Solo un administrador lo cambia." };
+  if (modo !== "apagado" && modo !== "prueba" && modo !== "todos") return { error: "Elige una opción." };
+  const supabase = createServiceClient();
+  const { data, error } = await supabase.from("mon_config").update({ adelanto_app: modo }).eq("id", 1).select("id");
+  if (error) return { error: "Falta correr en Supabase la migración 1276 (pago por adelantado)." };
+  if (!data?.length) return { error: "No se encontró la configuración de Envíos Delivery." };
+  await registrarAuditoria({ accion: "cambiar_pago_adelantado_app", entidad: "mon_config", entidadId: "1", detalle: `Pago por adelantado desde la app: ${modo}` });
+  revalidatePath("/despacho-ciudad/repartidores");
+  revalidatePath("/repartidor");
+  return {};
+}

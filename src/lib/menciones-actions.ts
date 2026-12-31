@@ -43,8 +43,8 @@ export async function marcarAvisoLeido(id: string): Promise<void> {
  */
 export async function marcarAvisosVistos(seccion: SeccionUrgente): Promise<number> {
   const usuario = await getUsuarioActual();
-  // El de un precio por responder no se quita al entrar: se quita al responderlo (`quitarAvisoPrecio`).
-  if (!usuario || usuario.vistaPrevia || !esSeccionUrgente(seccion) || seccion === "precios") return 0;
+  // El de un precio por responder (o un pago por adelantado de un delivery) no se quita al entrar: se quita al responderlo.
+  if (!usuario || usuario.vistaPrevia || !esSeccionUrgente(seccion) || seccion === "precios" || seccion === "adelantos") return 0;
   const sinLeer = createServiceClient().from("notificaciones_usuario").update({ leida_en: new Date().toISOString() }).eq("usuario_id", usuario.id).is("leida_en", null);
   const { data } = await (seccion === "llegadas" ? sinLeer.like("titulo", "Llega a puerto%") : seccion === "correcciones" ? sinLeer.like("titulo", `${PREFIJO_CORRECCION}%`) : sinLeer.in("href", [...HREFS_DE_PEDIDOS[seccion]])).select("id");
   if (data?.length) revalidatePath("/notificaciones");

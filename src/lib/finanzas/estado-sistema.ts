@@ -387,6 +387,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1268", que: "Mensajes del chat que no salieron: se reintentan solos hasta 24 horas y se ven marcados en el pedido", prueba: { tipo: "tabla", nombre: "tienda_chat_salida" } },
   { migracion: "1269", que: "Chat de pedidos: desde dónde se marca un chat como leído, y reintento solo de archivos y plantillas que no salieron", prueba: { tipo: "columna", nombre: "tienda_chat_salida", columna: "tipo" } },
   { migracion: "1275", que: "Envíos Delivery: cuentas de los deliverys con permiso propio (Yiletsi)", prueba: { tipo: "permiso", nombre: "despacho-ciudad-cuentas" } },
+  { migracion: "1276", que: "App del delivery: el cliente pagó por adelantado (apagado hasta encenderlo)", prueba: { tipo: "columna", nombre: "mon_despachos", columna: "adelanto_estado" } },
   { migracion: "1261", que: "Selección: «¿Lo tenemos?» y la lista de vendidos sin registro", prueba: { tipo: "tabla", nombre: "testing_ya_vendidos" } },
 ];
 

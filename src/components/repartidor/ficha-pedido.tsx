@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { entregarPedido, noEntregarPedido, pedirOtroPrecio } from "@/app/repartidor/actions";
+import { avisarPagoAdelantado, entregarPedido, noEntregarPedido, pedirOtroPrecio } from "@/app/repartidor/actions";
 import { useToast } from "@/components/ui/toast";
 import type { PedidoRuta } from "@/lib/despacho/datos-repartidor";
 import { conTexto, mensajeEnCamino, textoLlamada } from "@/lib/despacho/llamadas";
@@ -11,6 +11,7 @@ import { FORMAS_PAGO, MOTIVOS, MOTIVOS_DEVOLVER, MOTIVOS_RETIRO, MOTIVO_FUERA_RU
 import { MOTIVOS_PARTE, type MotivoParte } from "@/lib/despacho/entrega-parcial";
 import { MOTIVOS_NO_RECOGIDO } from "@/lib/despacho/avisos-repartidor";
 import { AVISO_PRACTICA } from "@/lib/despacho/practica";
+import { FORMAS_ADELANTO, avisoCorto, avisoDelivery, bloqueoAdelanto, etiquetaFormaAdelanto, type FormaAdelanto, type Tono } from "@/lib/despacho/pago-adelanto";
 import { TOPE_SUBIDA, comprimirFoto, comprimirFotos } from "@/lib/imagen/comprimir-foto";
 import { FotoProducto, HojaLlamada } from "./hoja-llamada";
 import { PastillaEstado, PastillaTienda, enlaceMapa, telefonoLimpio } from "./piezas";
@@ -257,6 +258,141 @@ function HojaOtroPrecio({ pedido, alCerrar }: { pedido: PedidoRuta; alCerrar: ()
   );
 }
 
+const CAJA_TONO: Record<Tono, string> = {
+  amarillo: "border-[#f4d58a] bg-[#fef3c7] text-[#8a4b08]",
+  verde: "border-[#bbe5c8] bg-[#dcfce7] text-[#15803d]",
+  rojo: "border-[#f3b4c2] bg-[#ffe4e6] text-[#be123c]",
+  morado: "border-primario bg-primario-suave text-[#5b2386]",
+};
+
+/**
+ * «El cliente pagó por adelantado» (31 dic 2026, pedido de María José): cómo va. Mientras Conciliación no responde, la ficha se vuelve a leer cada 20 segundos
+ * para que la respuesta salga aquí mismo (amarillo esperando, verde confirmado, rojo no cayó).
+ */
+function EstadoAdelanto({ adelanto }: { adelanto: NonNullable<PedidoRuta["adelanto"]> }) {
+  const router = useRouter();
+  const espera = adelanto.estado === "por_confirmar" || adelanto.estado === "en_proceso";
+  useEffect(() => {
+    if (!espera) return;
+    const t = setInterval(() => {
+      if (document.visibilityState === "visible") router.refresh();
+    }, 20_000);
+    return () => clearInterval(t);
+  }, [espera, router]);
+  const a = avisoDelivery(adelanto.estado);
+  return (
+    <section role="status" className={`flex flex-col gap-0.5 rounded-[14px] border-2 px-3.5 py-2.5 text-[13px] ${CAJA_TONO[a.tono]}`}>
+      <b className="text-[15px]">{a.titulo}</b>
+      <span>
+        {plata(adelanto.monto)} por {etiquetaFormaAdelanto(adelanto.forma).toLowerCase()}
+        {adelanto.pedidoEn ? ` · enviado a las ${horaCorta(adelanto.pedidoEn)}` : ""}
+        {adelanto.resueltoPor && adelanto.estado !== "por_confirmar" ? ` · respondió ${adelanto.resueltoPor}` : ""}
+      </span>
+      {adelanto.observacion && <span className="font-semibold">Observación: {adelanto.observacion}</span>}
+      <span>{a.detalle}</span>
+      {adelanto.estado === "no_cayo" && <span>Si el cliente te manda otro comprobante, vuelve a tocar «El cliente pagó por adelantado».</span>}
+    </section>
+  );
+}
+
+/** Hoja «El cliente pagó por adelantado»: el aviso corto (con la regla del fin de semana si toca), la forma, el monto y la foto del comprobante. */
+function HojaAdelanto({ pedido, finDeSemana, alCerrar }: { pedido: PedidoRuta; finDeSemana: boolean; alCerrar: () => void }) {
+  const router = useRouter();
+  const { mostrarToast } = useToast();
+  const { soloVista, practica } = useVistaPanel();
+  const formas = FORMAS_ADELANTO.filter((f) => pedido.formas.includes(f.id));
+  const [forma, setForma] = useState<FormaAdelanto | null>(formas.length === 1 ? formas[0].id : null);
+  const total = pedido.precio?.estado === "aprobado" && pedido.precio.aprobado !== null ? pedido.precio.aprobado : pedido.porCobrar;
+  const [monto, setMonto] = useState(total !== null ? total.toFixed(2) : "");
+  const [foto, setFoto] = useState<File | null>(null);
+  const [enviando, setEnviando] = useState(false);
+
+  async function enviar() {
+    if (soloVista) {
+      mostrarToast(AVISO_VISTA);
+      return alCerrar();
+    }
+    if (!forma) return mostrarToast("Elige cómo pagó el cliente.", "destructive");
+    if (!monto.trim()) return mostrarToast("Escribe el monto que pagó el cliente.", "destructive");
+    if (!foto) return mostrarToast("Sube la foto del comprobante: sin ella no se puede enviar.", "destructive");
+    if (practica) {
+      mostrarToast(AVISO_PRACTICA);
+      return alCerrar();
+    }
+    setEnviando(true);
+    try {
+      const chica = await comprimirFoto(foto);
+      if (chica.size > TOPE_SUBIDA) return mostrarToast("La foto pesa demasiado: toma otra o elige una más pequeña.", "destructive");
+      const d = new FormData();
+      d.set("forma_adelanto", forma);
+      d.set("monto", monto.trim());
+      d.set("foto_adelanto", chica);
+      const r = await avisarPagoAdelantado(pedido.itemId, d);
+      if (r.error) return mostrarToast(r.error, "destructive");
+      mostrarToast(finDeSemana ? "Guardado: se valida el lunes. Al llegar, pide ver el pago en la app del banco." : "Enviado a Conciliación. No entregues hasta que salga en verde.");
+      router.refresh();
+      alCerrar();
+    } catch {
+      mostrarToast("No se pudo enviar: revisa la señal y vuelve a probar.", "destructive");
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3.5">
+      <div className="flex items-center justify-between">
+        <div className="flex flex-col">
+          <b className="text-lg">El cliente pagó por adelantado</b>
+          <span className="text-xs text-[#636363]">
+            #{pedido.numero} <PastillaTienda tienda={pedido.tienda} /> total {plata(total)}
+          </span>
+        </div>
+        <Cerrar alCerrar={alCerrar} />
+      </div>
+      <ul className={`m-0 flex list-disc flex-col gap-1 rounded-xl border-2 py-2.5 pr-3 pl-7 text-[13px] ${finDeSemana ? CAJA_TONO.morado : CAJA_TONO.amarillo}`}>
+        {avisoCorto(finDeSemana).map((l) => (
+          <li key={l}>{l}</li>
+        ))}
+      </ul>
+      <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+        <legend className="mb-2 p-0 text-xs font-semibold text-[#3f3f46]">¿Cómo pagó?</legend>
+        <div className="grid grid-cols-2 gap-2">
+          {formas.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              aria-pressed={forma === f.id}
+              onClick={() => setForma(f.id)}
+              className={`min-h-12 rounded-xl text-[15px] font-semibold ${forma === f.id ? "border-2 border-primario bg-primario-suave text-[#5b2386]" : "border border-[#e3e3e3] bg-white text-[#3f3f46]"}`}
+            >
+              {f.nombre}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+      <label className="flex flex-col gap-1.5">
+        <span className="text-xs font-semibold text-[#3f3f46]">Monto que pagó</span>
+        <span className="flex min-h-12 items-center rounded-[10px] border border-[#8a8a8a] px-3 text-lg font-bold">
+          $
+          <input value={monto} onChange={(e) => setMonto(e.target.value)} inputMode="decimal" aria-label="Monto que pagó" className="ml-1 w-full border-0 bg-transparent text-lg font-bold outline-0" />
+        </span>
+        <span className="text-xs text-[#636363]">Tiene que ser el total del pedido. Si pagó otro monto, pregunta a Despacho.</span>
+      </label>
+      <div className="flex flex-col gap-1">
+        <span className="text-[13px] font-semibold">
+          Foto del comprobante <span className="text-[#be123c]">*</span>
+        </span>
+        <span className="text-xs text-[#636363]">La que te mandó el cliente. Al entregar ya no la vuelves a subir.</span>
+        <Foto id="foto-adelanto" foto={foto} alElegir={setFoto} texto="Subir foto del comprobante" tieneGuardadas={0} />
+      </div>
+      <button type="button" disabled={enviando} onClick={enviar} className="flex min-h-[52px] items-center justify-center rounded-xl bg-primario text-base font-bold text-white disabled:opacity-60">
+        {enviando ? "Enviando…" : finDeSemana ? "Guardar (se valida el lunes)" : "Enviar a Conciliación"}
+      </button>
+    </div>
+  );
+}
+
 /** Hoja «Entregar #…» (pantalla 3 del prototipo): forma de pago, monto, comprobante y confirmar. */
 function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRuta; fechas: { iso: string; texto: string }[]; volver: string; alCerrar: () => void }) {
   const router = useRouter();
@@ -275,6 +411,9 @@ function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRut
   const [comentario, setComentario] = useState("");
   const [propina, setPropina] = useState("");
   const [enviando, setEnviando] = useState(false);
+  // Pago por adelantado (31 dic 2026): confirmado, no se cobra ni se sube nada; del fin de semana, la foto del pago en la app del banco del cliente.
+  const adelanto = pedido.adelanto && (pedido.adelanto.estado === "confirmado" || pedido.adelanto.estado === "fin_semana") ? pedido.adelanto : null;
+  const [fotoBanco, setFotoBanco] = useState<File | null>(null);
   // Cambio o retiro (29 dic 2026, App 6): «¿Te lo entregó?» el producto anterior. Sí, con su foto; no, con el motivo.
   const recoge = tipo === "CAMBIO" || tipo === "RETIRO";
   // En un retiro, «Retiro realizado» ya dice que lo tiene; si no se lo entregó, es «Fallido» (31 dic 2026, pedido de María José).
@@ -297,7 +436,7 @@ function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRut
   };
   const porCobrarVisto = juntos && modo === "parte" ? Math.round(juntos.filter((p) => quedo.includes(p.ordenId)).reduce((t, p) => t + (p.cobrar ?? 0), 0) * 100) / 100 : pedido.porCobrar;
   const nombreForma = FORMAS_PAGO.find((f) => f.id === forma)!.nombre;
-  const faltaComprobante = !pagado && !sinCobro && forma !== "efectivo" && !foto && !(pedido.seccion === "entregados" && pedido.comprobantes > 0);
+  const faltaComprobante = !adelanto && !pagado && !sinCobro && forma !== "efectivo" && !foto && !(pedido.seccion === "entregados" && pedido.comprobantes > 0);
   const montoN = Number(monto.replace(",", "."));
   const igual = porCobrarVisto !== null && Number.isFinite(montoN) && Math.abs(montoN - porCobrarVisto) < 0.005;
 
@@ -321,6 +460,7 @@ function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRut
     }
     // Sin el comprobante no se confirma (31 dic 2026, pedido de María José); solo se corrige sin foto nueva algo que ya se había entregado con la suya.
     if (faltaComprobante) return mostrarToast(`Toma la foto del comprobante de ${nombreForma}: sin ella no se puede confirmar.`, "destructive");
+    if (adelanto?.estado === "fin_semana" && !fotoBanco) return mostrarToast("Toma la foto del pago en la app del banco del cliente. Si no puede mostrarlo, no entregues: reprográmalo para el lunes.", "destructive");
     if (practica) {
       mostrarToast(AVISO_PRACTICA);
       return alCerrar();
@@ -348,8 +488,13 @@ function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRut
           d.set("foto_recogido", chica);
         }
       }
-      d.set("forma", pagado ? "previo" : sinCobro ? "sin_cobro" : forma);
-      d.set("monto", pagado || sinCobro ? "0" : monto);
+      d.set("forma", adelanto ? "adelanto" : pagado ? "previo" : sinCobro ? "sin_cobro" : forma);
+      d.set("monto", adelanto ? String(adelanto.monto) : pagado || sinCobro ? "0" : monto);
+      if (adelanto && fotoBanco) {
+        const chica = await comprimirFoto(fotoBanco);
+        if (chica.size > TOPE_SUBIDA) return mostrarToast("La foto pesa demasiado: toma otra o elige una más pequeña.", "destructive");
+        d.set("foto_banco", chica);
+      }
       if (comentario.trim()) d.set("comentario", comentario.trim());
       if (propina.trim()) d.set("propina", propina.trim());
       // La foto se achica antes de subirla: entera pesa más de lo que recibe el sistema y el envío se quedaba esperando.
@@ -509,7 +654,22 @@ function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRut
         </section>
       )}
 
-      {preguntaCobro && cobro !== "si" ? null : pagado || sinCobro ? (
+      {preguntaCobro && cobro !== "si" ? null : adelanto ? (
+        <>
+          <p className="m-0 rounded-xl border-2 border-primario bg-primario-suave px-3.5 py-3 text-[15px] font-semibold text-[#5b2386]">
+            No cobres nada: pagó por adelantado {plata(adelanto.monto)} por {etiquetaFormaAdelanto(adelanto.forma).toLowerCase()}. El comprobante ya está en el pedido.
+          </p>
+          {adelanto.estado === "fin_semana" && (
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs font-semibold text-[#3f3f46]">
+                Foto del pago en la app del banco del cliente <span className="text-[#be123c]">*</span>
+              </span>
+              <span className="text-xs text-[#636363]">En su teléfono, no una captura. Si no puede mostrarlo, no entregues: reprográmalo para el lunes.</span>
+              <Foto id={`banco-${pedido.itemId}`} foto={fotoBanco} alElegir={setFotoBanco} texto="Tomar foto del pago" tieneGuardadas={0} />
+            </div>
+          )}
+        </>
+      ) : pagado || sinCobro ? (
         <>
           <p className="m-0 rounded-xl border-2 border-primario bg-primario-suave px-3.5 py-3 text-[15px] font-semibold text-[#5b2386]">
             {pagado ? "No cobres nada: el cliente ya pagó este pedido." : `No cobras nada en este ${tipo!.toLowerCase()}.`}
@@ -582,7 +742,7 @@ function HojaEntregado({ pedido, fechas, volver, alCerrar }: { pedido: PedidoRut
       <p className="m-0 rounded-[10px] bg-[#fafafa] px-2.5 py-2 text-xs text-[#636363]">
         Se guardan solas la hora {esRetiro ? "del retiro" : "de la entrega"} y tu ubicación. En Envíos Delivery el pedido pasa a{" "}
         <b>
-          ENTREGADO · {tipo ?? (pagado ? PREVIO_PAGO : FORMAS_PAGO.find((f) => f.id === forma)!.etiqueta.toUpperCase())}{sinCobro ? "" : " · PAGADO"}
+          ENTREGADO · {tipo ?? (adelanto ? etiquetaFormaAdelanto(adelanto.forma) : pagado ? PREVIO_PAGO : FORMAS_PAGO.find((f) => f.id === forma)!.etiqueta.toUpperCase())}{sinCobro ? "" : " · PAGADO"}
         </b>{" "}
         al instante{pagado || sinCobro ? "." : <>, <b>por acreditar</b>: el dinero queda acreditado cuando Conciliación lo cruza con el banco.</>}
       </p>
@@ -820,6 +980,8 @@ export function FichaPedidoRepartidor({
   seMarca,
   delivery,
   marcar = null,
+  adelantoActivo = false,
+  finDeSemana = false,
 }: {
   pedido: PedidoRuta;
   fechas: { iso: string; texto: string }[];
@@ -829,8 +991,11 @@ export function FichaPedidoRepartidor({
   delivery: string;
   /** Viene de la llamada («Pide otro día» / «No lo pidió»): abre esa hoja de una vez. */
   marcar?: "POSPUESTO" | "FALLIDO" | null;
+  /** «El cliente pagó por adelantado» (31 dic 2026): si le sale el botón (interruptor en Cuentas de repartidores) y si hoy es fin de semana en Panamá. */
+  adelantoActivo?: boolean;
+  finDeSemana?: boolean;
 }) {
-  const [hoja, setHoja] = useState<null | "entregado" | "precio" | "POSPUESTO" | "FALLIDO">(seMarca && pedido.seccion === "ruta" ? marcar : null);
+  const [hoja, setHoja] = useState<null | "entregado" | "precio" | "adelanto" | "POSPUESTO" | "FALLIDO">(seMarca && pedido.seccion === "ruta" ? marcar : null);
   const [llamando, setLlamando] = useState(false);
   const { soloVista, base } = useVistaPanel();
   const tel = telefonoLimpio(pedido.cliente?.telefono);
@@ -841,6 +1006,10 @@ export function FichaPedidoRepartidor({
   // El aviso del cambio o retiro sale encima apenas abre la ficha (31 dic 2026, pedido de María José).
   const [aviso, setAviso] = useState(!!tipo && pedido.seccion === "ruta" && !marcar);
   const seccion = "text-[11px] font-semibold tracking-[0.04em] text-[#636363]";
+  const { mostrarToast } = useToast();
+  // Con un pago por adelantado esperando (o que no cayó) no se entrega: el botón lo dice en lugar de abrir la hoja.
+  const frenoAdelanto = pedido.seccion === "ruta" && pedido.adelanto ? bloqueoAdelanto(pedido.adelanto.estado === "fin_semana" ? "confirmado" : pedido.adelanto.estado, true) : null;
+  const puedeAdelanto = adelantoActivo && seMarca && pedido.seccion === "ruta" && !pagado && !tipo && cobrar > 0 && pedido.prepago !== "espera" && pedido.precio?.estado !== "pendiente" && (!pedido.adelanto || pedido.adelanto.estado === "no_cayo");
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -899,6 +1068,17 @@ export function FichaPedidoRepartidor({
 
         {pedido.prepago === "parte" && <AvisoParte />}
         {pedido.prepago === "espera" && <AvisoEspera />}
+
+        {/* «El cliente pagó por adelantado» (31 dic 2026): cómo va, o el botón para avisarlo (apagado hasta encenderlo en Cuentas de repartidores). */}
+        {pedido.adelanto && pedido.seccion === "ruta" && <EstadoAdelanto adelanto={pedido.adelanto} />}
+        {puedeAdelanto && (
+          <div className="flex flex-col gap-1">
+            <button type="button" onClick={() => setHoja("adelanto")} className="flex min-h-11 items-center justify-center rounded-[10px] border border-primario bg-white text-sm font-semibold text-[#5b2386]">
+              El cliente pagó por adelantado
+            </button>
+            <span className="px-1 text-xs text-[#636363]">Si te mandó el comprobante antes de la entrega. Ya no lo mandes al grupo: va directo a Conciliación.</span>
+          </div>
+        )}
 
         {/* «El cliente dice otro precio» (29 dic 2026, App 5): cómo va la revisión, o el botón para pedirla. El monto lo aprueba atención al cliente. */}
         {pedido.precio && pedido.seccion === "ruta" && <EstadoPrecio precio={pedido.precio} tienda={pedido.tiendaTitulo} />}
@@ -1078,7 +1258,7 @@ export function FichaPedidoRepartidor({
         <p className="sticky bottom-0 m-0 border-t border-[#e3e3e3] bg-[#fef3c7] px-4 py-3 text-center text-[13px] text-[#8a4b08]">Este día ya no se puede marcar desde el panel: solo se ve. Si falta algo, avísale a Soporte.</p>
       )}
       <div className={`sticky bottom-0 grid grid-cols-2 gap-2 border-t border-[#e3e3e3] bg-white px-3.5 pt-3 pb-4 ${seMarca ? "" : "hidden"}`}>
-        <button type="button" onClick={() => setHoja("entregado")} className="col-span-2 flex min-h-[52px] items-center justify-center gap-2 rounded-xl bg-[#15803d] text-base font-bold text-white">
+        <button type="button" onClick={() => (frenoAdelanto ? mostrarToast(frenoAdelanto, "destructive") : setHoja("entregado"))} className="col-span-2 flex min-h-[52px] items-center justify-center gap-2 rounded-xl bg-[#15803d] text-base font-bold text-white">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M5 12l5 5L20 7" />
           </svg>
@@ -1117,13 +1297,15 @@ export function FichaPedidoRepartidor({
         </div>
       )}
       {hoja && (
-        <div role="dialog" aria-modal="true" aria-label={hoja === "entregado" ? "Marcar entregado" : hoja === "precio" ? "El cliente dice otro precio" : "No se entregó"} className="fixed inset-0 z-50 flex justify-center bg-[rgba(24,24,27,0.45)]">
+        <div role="dialog" aria-modal="true" aria-label={hoja === "entregado" ? "Marcar entregado" : hoja === "precio" ? "El cliente dice otro precio" : hoja === "adelanto" ? "El cliente pagó por adelantado" : "No se entregó"} className="fixed inset-0 z-50 flex justify-center bg-[rgba(24,24,27,0.45)]">
           <div className="mt-auto flex max-h-[92dvh] w-full max-w-[430px] flex-col gap-3.5 overflow-y-auto rounded-t-[22px] bg-white px-[18px] pt-2.5 pb-[18px]">
             <div className="h-[5px] w-11 self-center rounded-full bg-[#d4d4d8]" />
             {hoja === "entregado" ? (
               <HojaEntregado pedido={pedido} fechas={fechas} volver={volver} alCerrar={() => setHoja(null)} />
             ) : hoja === "precio" ? (
               <HojaOtroPrecio pedido={pedido} alCerrar={() => setHoja(null)} />
+            ) : hoja === "adelanto" ? (
+              <HojaAdelanto pedido={pedido} finDeSemana={finDeSemana} alCerrar={() => setHoja(null)} />
             ) : (
               <HojaNoEntregado key={hoja} pedido={pedido} inicial={hoja} fechas={fechas} volver={volver} alCerrar={() => setHoja(null)} />
             )}

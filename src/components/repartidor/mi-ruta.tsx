@@ -14,7 +14,7 @@ import { HojaLlamada } from "./hoja-llamada";
 import { AvisosRepartidor } from "./avisos";
 import type { AvisoRepartidor } from "@/lib/despacho/avisos-repartidor-servidor";
 import { EnlaceCliente, useVistaPanel } from "./vista";
-import { EstadoConexion, NavRepartidor, PastillaEstado, PastillaPrecio, PastillaReparto, PastillaTienda, SelectorDia, consultaDia, enlaceMapa, telefonoLimpio } from "./piezas";
+import { EstadoConexion, NavRepartidor, PastillaAdelanto, PastillaEstado, PastillaPrecio, PastillaReparto, PastillaTienda, SelectorDia, consultaDia, enlaceMapa, telefonoLimpio } from "./piezas";
 
 /**
  * «Mi ruta de hoy» (pantalla 1 del prototipo aprobado): el avance del día, los contadores, lo cobrado (el efectivo por tienda) y los pedidos en tres
@@ -243,6 +243,8 @@ export function MiRuta({
                   <b className="text-[15px]">{p.prepago === "espera" ? "No entregar" : p.prepago === "todo" ? "No cobrar" : p.seccion === "ruta" && p.porCobrar === null && tipoReparto(p.formaPago) ? "Sin monto" : plata(monto)}</b>
                 </span>
                 {p.seccion === "ruta" && <PastillaPrecio precio={p.precio} />}
+                {/* «El cliente pagó por adelantado» (31 dic 2026): amarillo esperando, verde confirmado, rojo no cayó. */}
+                {p.seccion === "ruta" && <PastillaAdelanto adelanto={p.adelanto} />}
                 <span className="truncate text-[13px] text-[#3f3f46]">{p.productos.length ? `${p.productos[0]}${p.productos.length > 1 ? ` +${p.productos.length - 1}` : ""}` : "Productos: en la ficha del pedido"}</span>
                 {p.seccion === "ruta" && dia === hoy && <span className={`self-start rounded-md px-1.5 py-px text-[11px] font-semibold ${p.llamada?.resultado === "espera" ? "bg-primario text-white" : "bg-primario-suave text-[#5b2386]"}`}>{textoLlamada(p.llamada)}</span>}
               </Link>

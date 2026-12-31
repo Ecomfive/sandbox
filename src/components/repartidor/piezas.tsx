@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useListasEspacio } from "@/components/espacio-contexto";
 import type { PedidoPrecio } from "@/lib/despacho/otro-precio";
+import type { PedidoAdelanto } from "@/lib/despacho/datos-repartidor";
+import { avisoDelivery, type Tono } from "@/lib/despacho/pago-adelanto";
 import { plata, primerDiaVisible, tipoReparto } from "@/lib/despacho/panel-repartidor";
 import { claveTienda, colorTienda } from "@/lib/despacho/tiendas-app";
 import { consultaDia } from "./consulta-dia";
@@ -101,6 +103,20 @@ export function PastillaPrecio({ precio }: { precio: PedidoPrecio | null }) {
         ? [`Aprobado: cobra ${plata(precio.aprobado)}`, "bg-[#dcfce7] text-[#15803d]"]
         : [`No aprobado: cobra ${plata(precio.original)}`, "bg-[#ffe4e6] text-[#be123c]"];
   return <span className={`self-start rounded-md px-1.5 py-0.5 text-[11px] font-bold ${clase}`}>{texto}</span>;
+}
+
+const COLOR_TONO: Record<Tono, string> = {
+  amarillo: "bg-[#fef3c7] text-[#8a4b08]",
+  verde: "bg-[#dcfce7] text-[#15803d]",
+  rojo: "bg-[#ffe4e6] text-[#be123c]",
+  morado: "bg-primario-suave text-[#5b2386]",
+};
+
+/** Cómo va «El cliente pagó por adelantado» (31 dic 2026), en la lista de Mi ruta: amarillo esperando, verde confirmado, rojo no cayó. */
+export function PastillaAdelanto({ adelanto }: { adelanto: PedidoAdelanto | null }) {
+  if (!adelanto) return null;
+  const a = avisoDelivery(adelanto.estado);
+  return <span className={`self-start rounded-md px-1.5 py-0.5 text-[11px] font-bold ${COLOR_TONO[a.tono]}`}>{a.titulo}</span>;
 }
 
 /**

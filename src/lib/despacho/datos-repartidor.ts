@@ -21,6 +21,7 @@ import type { Prepago } from "@/lib/tienda/pago-anticipado";
 import { zonaDeEtiquetas } from "@/lib/tienda/ordenes-finanzas";
 import { unidadDeTienda } from "@/lib/ventas/matriz";
 import type { EstadoPrecio, PedidoPrecio } from "@/lib/despacho/otro-precio";
+import { esEstadoAdelanto, type EstadoAdelanto } from "@/lib/despacho/pago-adelanto";
 
 export interface PedidoRuta {
   itemId: string;
@@ -62,8 +63,21 @@ export interface PedidoRuta {
   revisionFallido: { revision: "aprobado" | "rechazado" | null; motivo: string | null; por: string | null } | null;
   /** «El cliente dice otro precio» (App 5, migración 1259): en revisión, aprobado o no aprobado. null si no se pidió (o sin la migración). */
   precio: PedidoPrecio | null;
+  /** «El cliente pagó por adelantado» (31 dic 2026, migración 1276): cómo va. null si no se marcó (o sin la migración). */
+  adelanto: PedidoAdelanto | null;
   /** El WhatsApp de contacto ya escrito, con la plantilla de su tienda (30 dic 2026). Lo manda el delivery; nada sale solo. */
   mensaje: string;
+}
+
+export interface PedidoAdelanto {
+  estado: EstadoAdelanto;
+  monto: number;
+  forma: string | null;
+  observacion: string | null;
+  pedidoEn: string | null;
+  resueltoPor: string | null;
+  finDeSemana: boolean;
+  conFotoBanco: boolean;
 }
 
 export interface PedidoDeEntrega {
@@ -164,6 +178,28 @@ export async function cargarRuta(supabase: SupabaseClient, cuenta: CuentaReparti
           pedidoEn: (x.precio_pedido_en as string | null) ?? null,
           resueltoPor: (x.precio_resuelto_por_nombre as string | null) ?? null,
         });
+  }
+  // «El cliente pagó por adelantado» (migración 1276): aparte, por la misma razón.
+  const adelantoDe = new Map<string, PedidoAdelanto>();
+  if (crudas.length) {
+    const { data: adelantos, error: eAdelantos } = await supabase
+      .from("mon_despachos")
+      .select("item_id, adelanto_estado, adelanto_monto, adelanto_forma, adelanto_observacion, adelanto_pedido_en, adelanto_resuelto_por_nombre, adelanto_de_fin_semana, adelanto_foto_banco")
+      .in("item_id", crudas.map((r) => String(r.item_id)).slice(0, 500))
+      .not("adelanto_estado", "is", null);
+    if (!eAdelantos)
+      for (const x of (adelantos ?? []) as Record<string, unknown>[])
+        if (esEstadoAdelanto(x.adelanto_estado))
+          adelantoDe.set(String(x.item_id), {
+            estado: x.adelanto_estado,
+            monto: Number(x.adelanto_monto ?? 0),
+            forma: (x.adelanto_forma as string | null) ?? null,
+            observacion: (x.adelanto_observacion as string | null) ?? null,
+            pedidoEn: (x.adelanto_pedido_en as string | null) ?? null,
+            resueltoPor: (x.adelanto_resuelto_por_nombre as string | null) ?? null,
+            finDeSemana: x.adelanto_de_fin_semana === true,
+            conFotoBanco: !!x.adelanto_foto_banco,
+          });
   }
   // Los demás pedidos de una entrega compartida (migración 0369): se muestran con sus productos y lo que se cobra por cada uno (28 dic 2026).
   const otrasDe = new Map(crudas.map((r) => [String(r.item_id), ((r.otras_ordenes as string[] | null) ?? []).map(String)]));
@@ -284,6 +320,7 @@ export async function cargarRuta(supabase: SupabaseClient, cuenta: CuentaReparti
           ? { revision: revisiones.get(f.itemId)?.revision ?? null, motivo: revisiones.get(f.itemId)?.motivo ?? null, por: revisiones.get(f.itemId)?.por ?? null }
           : null,
       precio: precioDe.get(f.itemId) ?? null,
+      adelanto: adelantoDe.get(f.itemId) ?? null,
       mensaje: mensajeContacto(plantillas, {
         cliente: c?.nombre,
         delivery: cuenta.nombre.split(/\s+/)[0] || cuenta.nombre,
