@@ -7,6 +7,7 @@ import { cargarTiempos, claveTransito } from "@/lib/compras/tiempos-datos";
 import { monedaDePais, tasasUsd } from "@/lib/moneda/tipo-cambio";
 import { plataformaDe, type PlataformaId } from "@/lib/plataformas";
 import { formatearNombreProducto } from "@/lib/producto/nombre-producto";
+import { COLUMNAS_ESPECIFICACIONES, especificacionesDeFila, SIN_ESPECIFICACIONES, textoEspecificaciones, type Especificaciones } from "@/lib/proveedor/especificaciones";
 import { traerTodasConError, traerTodasLasFilas } from "@/lib/supabase/paginar";
 import type { OpcionesCrear } from "./crear-dropi";
 import { fulfillmentDePais, fulfillmentEnMoneda, leerFulfillmentPlataforma } from "./fulfillment-pais";
@@ -46,6 +47,16 @@ export interface CompraPrepublicacion {
   costoUsd: number | null;
   llegada: string | null;
   destinos: string[];
+  /** La «Foto real» de la compra, si es de un solo producto. */
+  foto: string | null;
+}
+
+/** La ficha que dejó el proveedor en su portal: la foto real y las especificaciones de una unidad. */
+export interface FichaProveedor {
+  /** N.º de la orden de compra de donde sale. */
+  numero: number;
+  especificaciones: Especificaciones;
+  foto: string | null;
 }
 
 export interface FilaPrepublicacion {
@@ -62,6 +73,8 @@ export interface FilaPrepublicacion {
   llegada: string | null;
   datos: DatosPrepublicacion;
   bodegaId: number | null;
+  /** Lo que mandó el proveedor desde su portal; null si no mandó nada. */
+  proveedor: FichaProveedor | null;
   /** Las direcciones de las fotos, la principal primero. */
   fotos: string[];
   costoRealUsd: number | null;
@@ -190,7 +203,7 @@ export async function cargarPrepublicacion(supabase: SupabaseClient, pais: { id:
   const hoy = hoyPanama();
   const moneda = monedaDePais(pais.codigo);
   const corte = new Date(Date.now() - (DIAS_EN_BODEGA + 1) * 864e5).toISOString();
-  const [compras, skus, publicaciones, guardadas, tasas, tiempos, reglas, fulfDropi, fulfOtra, proveedor, catalogo] = await Promise.all([
+  const [compras, skus, publicaciones, guardadas, tasas, tiempos, reglas, fulfDropi, fulfOtra, proveedor, catalogo, fichas] = await Promise.all([
     traerTodasLasFilas<FilaCompra>(
       (d, h) =>
         supabase
@@ -222,6 +235,7 @@ export async function cargarPrepublicacion(supabase: SupabaseClient, pais: { id:
     cargarProductosProveedor(supabase, pais.id),
     // Sin el catálogo de la competencia la lista sale igual, sin comparar.
     cargarCatalogo(`${pais.id}|${plataforma}`, supabase, pais, plataforma).catch(() => null),
+    leerFichasProveedor(supabase, pais.codigo),
   ]);
 
   const paga = fulfOtra?.paga ?? "nosotros";
@@ -233,7 +247,8 @@ export async function cargarPrepublicacion(supabase: SupabaseClient, pais: { id:
   const raiz = (id: string): string => porId.get(id)?.padre_id ?? id;
 
   // Las compras de cada producto principal: cada línea cuenta para el suyo.
-  const porProducto = new Map<string, { compras: Map<string, CompraPrepublicacion>; foto: string | null }>();
+  const porProducto = new Map<string, { compras: Map<string, CompraPrepublicacion> }>();
+  const deUnProducto = new Set<string>();
   for (const c of compras) {
     if (!destinoEntra(c.tiendas, plataforma)) continue;
     const lugar = lugarDeCompra(c.etapa, c.etapa_desde, hoy, ETAPAS_EN_MARCHA);
@@ -244,7 +259,7 @@ export async function cargarPrepublicacion(supabase: SupabaseClient, pais: { id:
     for (const i of items) {
       const id = raiz(i.sku_maestro_id!);
       if (soloSku && id !== soloSku) continue;
-      const g = porProducto.get(id) ?? { compras: new Map(), foto: null };
+      const g = porProducto.get(id) ?? { compras: new Map() };
       const costo = num(i.costo_unitario);
       const previa = g.compras.get(c.id);
       if (previa) {
@@ -252,10 +267,10 @@ export async function cargarPrepublicacion(supabase: SupabaseClient, pais: { id:
         // Las variantes de una misma compra pueden costar distinto: manda la más cara, para no quedar corto de margen.
         if (costo !== null && costo > (previa.costoUsd ?? 0)) previa.costoUsd = costo;
       } else {
-        g.compras.set(c.id, { id: c.id, numero: Number(c.numero), codigo: c.codigo, etapa: c.etapa, lugar, unidades: Number(i.cantidad_pedida ?? 0), costoUsd: costo !== null && costo > 0 ? costo : null, llegada, destinos: c.tiendas ?? [] });
+        g.compras.set(c.id, { id: c.id, numero: Number(c.numero), codigo: c.codigo, etapa: c.etapa, lugar, unidades: Number(i.cantidad_pedida ?? 0), costoUsd: costo !== null && costo > 0 ? costo : null, llegada, destinos: c.tiendas ?? [], foto: productos.size === 1 ? c.foto_url : null });
       }
-      // La foto de la compra solo sirve si la compra es de un solo producto.
-      if (!g.foto && productos.size === 1) g.foto = c.foto_url;
+      // La foto y las especificaciones de la compra solo sirven si es de un solo producto.
+      if (productos.size === 1 && fichas.has(c.id)) deUnProducto.add(c.id);
       porProducto.set(id, g);
     }
   }
@@ -302,17 +317,22 @@ export async function cargarPrepublicacion(supabase: SupabaseClient, pais: { id:
     const lugar = lista[0].lugar;
     const costoRealUsd = lista.find((c) => c.costoUsd !== null)?.costoUsd ?? null;
     const costo = costoMercancia(costoRealUsd, moneda, tasas.porUsd);
+    // Lo que mandó el proveedor: lo de la compra más próxima que lo tenga. Lo que ya se guardó aquí manda, y después la ficha de Producto.
+    const conEspecificaciones = lista.find((c) => deUnProducto.has(c.id) && textoEspecificaciones(fichas.get(c.id)!.especificaciones));
+    const conFoto = lista.find((c) => deUnProducto.has(c.id) && fichas.get(c.id)!.conFoto && c.foto);
+    const origen = conEspecificaciones ?? conFoto;
+    const ficha: FichaProveedor | null = origen ? { numero: origen.numero, especificaciones: conEspecificaciones ? fichas.get(conEspecificaciones.id)!.especificaciones : SIN_ESPECIFICACIONES, foto: conFoto?.foto ?? null } : null;
     const nombre = ((guardada?.nombre as string | null) ?? "").trim() || formatearNombreProducto(s.nombre);
     const datos: DatosPrepublicacion = {
       nombre,
       descripcion: (guardada?.descripcion as string | null) ?? "",
       categorias: (guardada?.categorias as string[] | null) ?? [],
-      peso: num(guardada?.peso) ?? pesoEnGramos(num(s.peso), s.unidad_peso),
-      largo: num(guardada?.largo) ?? medidaEnCm(num(s.largo), s.unidad_medida),
-      ancho: num(guardada?.ancho) ?? medidaEnCm(num(s.ancho), s.unidad_medida),
-      alto: num(guardada?.alto) ?? medidaEnCm(num(s.alto), s.unidad_medida),
+      peso: num(guardada?.peso) ?? ficha?.especificaciones.peso ?? pesoEnGramos(num(s.peso), s.unidad_peso),
+      largo: num(guardada?.largo) ?? ficha?.especificaciones.largo ?? medidaEnCm(num(s.largo), s.unidad_medida),
+      ancho: num(guardada?.ancho) ?? ficha?.especificaciones.ancho ?? medidaEnCm(num(s.ancho), s.unidad_medida),
+      alto: num(guardada?.alto) ?? ficha?.especificaciones.alto ?? medidaEnCm(num(s.alto), s.unidad_medida),
     };
-    const base = g.foto ?? s.foto_url;
+    const base = ficha?.foto ?? lista.find((c) => c.foto)?.foto ?? s.foto_url;
     const fotos = Array.isArray(guardada?.fotos) ? (guardada.fotos as string[]).map(urlDeFoto) : base ? [base] : [];
     const competidores = catalogo ? competidoresDe({ nombres: [...new Set([s.nombre, nombre])], huella: s.foto_huella, palabrasClave: s.palabras_clave }, catalogo.indice, veredictos.get(s.id) ?? new Map(), moneda) : [];
     const masBarato = competidorMasBarato(competidores);
@@ -335,6 +355,7 @@ export async function cargarPrepublicacion(supabase: SupabaseClient, pais: { id:
       llegada: lugar === "en_camino" ? (lista.find((c) => c.llegada)?.llegada ?? null) : null,
       datos,
       bodegaId: num(guardada?.bodega_id),
+      proveedor: ficha,
       fotos,
       costoRealUsd,
       costo,
@@ -363,6 +384,22 @@ export async function cargarPrepublicacion(supabase: SupabaseClient, pais: { id:
     competenciaLeida: catalogo?.leido ?? null,
     faltaMigracion: !!guardadas.error,
   };
+}
+
+/** Lo que el proveedor anotó en su portal, por compra. Sin la migración 1266 (o si falla), nada: la lista sale igual con lo de Producto. */
+async function leerFichasProveedor(supabase: SupabaseClient, paisCodigo: string): Promise<Map<string, { especificaciones: Especificaciones; conFoto: boolean }>> {
+  const { data } = await traerTodasConError<Record<string, unknown>>(
+    (d, h) =>
+      supabase
+        .from("proveedor_pedidos")
+        .select(`compra_id, foto_real_ruta, ${COLUMNAS_ESPECIFICACIONES}`)
+        .eq("visible", true)
+        .eq("pais_codigo", paisCodigo)
+        .or("foto_real_ruta.not.is.null,contenido_cantidad.not.is.null,peso_g.not.is.null,largo_cm.not.is.null,ancho_cm.not.is.null,alto_cm.not.is.null")
+        .order("compra_id")
+        .range(d, h) as unknown as PromiseLike<{ data: Record<string, unknown>[] | null; error: unknown }>,
+  );
+  return new Map((data ?? []).map((f) => [f.compra_id as string, { especificaciones: especificacionesDeFila(f), conFoto: !!f.foto_real_ruta }]));
 }
 
 /** Lo que ya se decidió a mano en Análisis de competencia sobre cada producto nuestro: por producto, el veredicto de cada competidor. */

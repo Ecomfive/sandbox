@@ -1,8 +1,9 @@
 import type { PedidoPortal } from "./datos";
 import { diaPanama } from "./fechas";
+import { textoEspecificaciones } from "./especificaciones";
 import type { CeldaExcel, ColumnaExcel } from "./excel";
 import { COLUMNA_HOJA, TIPO_CAMPO, type CampoRegistro, type FilaRegistro } from "./registro-pagos";
-import type { Textos } from "./textos";
+import { TEXTOS, type Textos } from "./textos";
 
 // Qué columnas y qué filas lleva el Excel de cada pestaña del portal del proveedor (28 oct 2026): las mismas que se ven en pantalla, en el
 // idioma de la persona, pero con los números y las fechas como valores (no como texto con «$» o «12 nov»). Puro: la pantalla le pasa los
@@ -70,33 +71,39 @@ export function hojaCotizados(pedidos: PedidoPortal[], c: ContextoExcel, fotos: 
   };
 }
 
-export function hojaProduccion(pedidos: PedidoPortal[], c: ContextoExcel): HojaExcel {
+/** La foto real y las especificaciones, en el idioma de la hoja. */
+const columnasFicha = (t: Textos): ColumnaExcel[] => [columnaFoto(t.colFotoReal), { titulo: t.colEspecificaciones, tipo: "texto", ancho: 40 }];
+const celdasFicha = (p: PedidoPortal, c: ContextoExcel, fotos: Record<string, string>): CeldaExcel[] => [fotos[p.id] ?? null, textoEspecificaciones(p.especificaciones, c.t === TEXTOS.zh ? "zh" : "es") || null];
+
+export function hojaProduccion(pedidos: PedidoPortal[], c: ContextoExcel, fotos: Record<string, string> = {}): HojaExcel {
   return {
     columnas: [
       ...columnasBase(c.t),
       { titulo: c.t.colUnidades, tipo: "entero" },
       { titulo: c.t.colTotal, tipo: "dinero" },
       { titulo: c.t.colConfirmado, tipo: "fecha" },
+      ...columnasFicha(c.t),
     ],
-    filas: pedidos.map((p) => ({ id: p.id, celdas: [...celdasBase(p, c), p.unidades, p.montoTotal, dia(p.confirmadoEn)] })),
+    filas: pedidos.map((p) => ({ id: p.id, celdas: [...celdasBase(p, c), p.unidades, p.montoTotal, dia(p.confirmadoEn), ...celdasFicha(p, c, fotos)] })),
   };
 }
 
 /** `filas` son las de la pestaña ya calculadas (días en tránsito, plazo prometido y estado en el texto de la pantalla). */
-export function hojaEnviados(filas: { p: PedidoPortal; dias: number; plazo: string; estado: string }[], c: ContextoExcel, etiquetas: Record<string, string> = {}): HojaExcel {
+export function hojaEnviados(filas: { p: PedidoPortal; dias: number; plazo: string; estado: string }[], c: ContextoExcel, etiquetas: Record<string, string> = {}, fotos: Record<string, string> = {}): HojaExcel {
   return {
     columnas: [
       ...columnasBase(c.t),
       { titulo: c.t.colUnidades, tipo: "entero" },
       { titulo: c.t.colCajas, tipo: "entero" },
       columnaFoto(c.t.colEtiqueta),
+      ...columnasFicha(c.t),
       { titulo: c.t.colConfirmado, tipo: "fecha" },
       { titulo: c.t.colEnviado, tipo: "fecha" },
       { titulo: c.t.colDias, tipo: "entero" },
       { titulo: c.t.colPrometido, tipo: "texto", ancho: 14 },
       { titulo: c.t.colEstado, tipo: "texto", ancho: 22 },
     ],
-    filas: filas.map(({ p, dias, plazo, estado }) => ({ id: p.id, celdas: [...celdasBase(p, c), p.unidades, p.cajas, etiquetas[p.id] ?? null, dia(p.confirmadoEn), p.fechaEnvio, dias, plazo, estado] })),
+    filas: filas.map(({ p, dias, plazo, estado }) => ({ id: p.id, celdas: [...celdasBase(p, c), p.unidades, p.cajas, etiquetas[p.id] ?? null, ...celdasFicha(p, c, fotos), dia(p.confirmadoEn), p.fechaEnvio, dias, plazo, estado] })),
   };
 }
 

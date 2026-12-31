@@ -11,17 +11,22 @@ import { createServiceClient } from "@/lib/supabase/server";
 import type { CuentaProveedor } from "./cuenta";
 import { validarCajas } from "./cajas";
 import { validarCotizacion } from "./cotizacion";
+import { COLUMNAS_ESPECIFICACIONES, ERROR_FALTA_FICHA, especificacionesDeFila, faltaDeFicha, filaDeEspecificaciones, textoEspecificaciones, validarEspecificaciones, type Especificaciones } from "./especificaciones";
 import type { EtapaPortal } from "./espejo";
 import { diasEntre, hoyPanama } from "./fechas";
 import { puedePasar } from "./permisos-proveedor";
 import { BUCKET_PROVEEDOR, MAX_BYTES_FOTO, MAX_ETIQUETAS, rutaEsDelPedido, rutaEsEtiquetaDelPedido } from "./rutas";
 
 const BUCKET_COMPRAS = "wms-compras";
+/** El bucket público donde vive la «Foto real» de una compra (el mismo de `prepararSubidaFotoCompra`). */
+const BUCKET_FOTO_REAL = "wms-productos";
 const MAX_COMENTARIO = 600;
 /** Hasta cuántos días atrás se acepta una fecha de envío (un envío que se olvidó marcar). */
 const DIAS_ENVIO_ATRAS = 60;
 
 type Resultado = { error?: string };
+/** Una imagen ya revisada por su contenido y copiada a los adjuntos de la compra (`rutaCompra`). */
+type FotoRevisada = { rutaCompra: string; nombre: string; extension: string; tamano: number; bytes: Uint8Array; contentType: string };
 type Supabase = ReturnType<typeof createServiceClient>;
 
 interface Pedido {
@@ -49,7 +54,7 @@ async function pedidoDe(supabase: Supabase, cuenta: CuentaProveedor, pedidoId: s
 const autorDe = (cuenta: CuentaProveedor) => `${cuenta.proveedor.nombre} (proveedor)`;
 
 /** Novedad del proveedor, aviso en la campana (lleva a la compra) y línea en la auditoría. */
-async function avisarAEcomfive(supabase: Supabase, cuenta: CuentaProveedor, p: Pedido, tipo: "cotizacion" | "envio", texto: string, detalle: string) {
+async function avisarAEcomfive(supabase: Supabase, cuenta: CuentaProveedor, p: Pedido, tipo: "cotizacion" | "envio" | "foto", texto: string, detalle: string) {
   await Promise.all([
     supabase.from("proveedor_novedades").insert({ proveedor_id: cuenta.proveedor.id, pedido_id: p.id, lado: "proveedor", tipo, texto, detalle, autor_nombre: cuenta.nombre }),
     cuenta.proveedor.notificarA
@@ -75,7 +80,7 @@ async function revisarFoto(
   p: Pedido,
   ruta: string,
   tipo: "foto" | "etiqueta" = "foto",
-): Promise<{ rutaCompra: string; nombre: string; extension: string; tamano: number } | { error: string }> {
+): Promise<FotoRevisada | { error: string }> {
   const esDelPedido = tipo === "foto" ? rutaEsDelPedido(ruta, cuenta.proveedor.id, p.id) : rutaEsEtiquetaDelPedido(ruta, cuenta.proveedor.id, p.id);
   if (!esDelPedido) return { error: tipo === "foto" ? "La foto no es de este pedido." : "La etiqueta no es de este pedido." };
   const { data: archivo, error } = await supabase.storage.from(BUCKET_PROVEEDOR).download(ruta);
@@ -90,7 +95,91 @@ async function revisarFoto(
   const { error: errorCopia } = await supabase.storage.from(BUCKET_COMPRAS).upload(rutaCompra, bytes, { contentType: imagen.tipo, upsert: false });
   if (errorCopia) return { error: "No se pudo guardar la foto. Inténtalo de nuevo." };
   const nombre = tipo === "foto" ? `Foto real (${cuenta.proveedor.nombre}).${imagen.extension}` : `Etiqueta de las cajas (${cuenta.proveedor.nombre}).${imagen.extension}`;
-  return { rutaCompra, nombre, extension: imagen.extension, tamano: bytes.length };
+  return { rutaCompra, nombre, extension: imagen.extension, tamano: bytes.length, bytes, contentType: imagen.tipo };
+}
+
+/**
+ * La foto real que subió el proveedor pasa a ser la «Foto real» de la compra (`foto_url`; 30 dic 2026, pedido de Hernán): de ahí la toman la lista de Compras y Prepublicación. Va copiada al
+ * bucket público, como las que sube el equipo. La que tenía no se borra: puede estar en las fotos preparadas de Prepublicación.
+ */
+async function ponerFotoEnCompra(supabase: Supabase, cuenta: CuentaProveedor, p: Pedido, foto: FotoRevisada): Promise<Resultado> {
+  const ruta = `compras/${randomUUID()}/${Date.now()}-proveedor.${foto.extension}`;
+  const { error: errorSubida } = await supabase.storage.from(BUCKET_FOTO_REAL).upload(ruta, foto.bytes, { contentType: foto.contentType });
+  if (errorSubida) return { error: "No se pudo guardar la foto. Inténtalo de nuevo." };
+  const url = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/${BUCKET_FOTO_REAL}/${ruta}`;
+  const { data: antes } = await supabase.from("wms_compras").select("foto_url").eq("id", p.compra_id).maybeSingle();
+  const { error } = await supabase.from("wms_compras").update({ foto_url: url, actualizado_en: new Date().toISOString() }).eq("id", p.compra_id);
+  if (error) {
+    await supabase.storage.from(BUCKET_FOTO_REAL).remove([ruta]);
+    return { error: "No se pudo guardar la foto. Inténtalo de nuevo." };
+  }
+  await supabase.from("wms_compra_eventos").insert({ compra_id: p.compra_id, campo: "foto", valor_antes: (antes?.foto_url as string | null) ?? null, valor_despues: url, autor: autorDe(cuenta), origen: "proveedor" });
+  return {};
+}
+
+const SIN_MIGRACION_FICHA = "Falta correr la migración 1266 (especificaciones del proveedor) en Supabase.";
+
+/** Lo que el proveedor ya anotó del producto; el error si no se pudo leer. */
+async function leerEspecificaciones(supabase: Supabase, pedidoId: string): Promise<{ especificaciones: Especificaciones } | { error: string }> {
+  const { data, error } = await supabase.from("proveedor_pedidos").select(COLUMNAS_ESPECIFICACIONES).eq("id", pedidoId).maybeSingle();
+  if (error || !data) return { error: /contenido_|peso_g|_cm|schema cache/i.test(error?.message ?? "") ? SIN_MIGRACION_FICHA : "No se pudieron guardar las especificaciones." };
+  return { especificaciones: especificacionesDeFila(data as Record<string, unknown>) };
+}
+
+/**
+ * La ficha del producto (30 dic 2026, pedido de Hernán): la foto real y las especificaciones (contenido neto, peso y medidas de una unidad) de un pedido en producción o ya enviado. Se puede
+ * guardar a medias; completa es obligatoria para marcar el envío (`aplicarEnvio`). La foto queda en la «Foto real» de la compra y las especificaciones en su columna de Compras.
+ */
+export async function aplicarFicha(
+  cuenta: CuentaProveedor,
+  pedidoId: string,
+  entrada: { especificaciones: unknown; fotoRuta?: unknown },
+): Promise<{ error: string } | { especificaciones: Especificaciones; fotoRealRuta: string | null }> {
+  const supabase = createServiceClient();
+  const p = await pedidoDe(supabase, cuenta, pedidoId);
+  if ("error" in p) return p;
+  if (p.etapa !== "produccion" && p.etapa !== "enviado") return { error: "La foto real y las especificaciones se anotan cuando el pedido está en producción o ya salió." };
+  const nuevas = validarEspecificaciones(entrada.especificaciones);
+  if ("error" in nuevas) return nuevas;
+  const actuales = await leerEspecificaciones(supabase, p.id);
+  if ("error" in actuales) return actuales;
+
+  const foto = entrada.fotoRuta ? await revisarFoto(supabase, cuenta, p, String(entrada.fotoRuta)) : null;
+  if (foto && "error" in foto) return foto;
+  if (foto) {
+    const r = await ponerFotoEnCompra(supabase, cuenta, p, foto);
+    if (r.error) return { error: r.error };
+  }
+  const fotoRealRuta = foto ? String(entrada.fotoRuta) : p.foto_real_ruta;
+  const { error } = await supabase.from("proveedor_pedidos").update({ ...filaDeEspecificaciones(nuevas), foto_real_ruta: fotoRealRuta }).eq("id", p.id);
+  if (error) return { error: "No se pudieron guardar las especificaciones." };
+  if (foto && p.foto_real_ruta && p.foto_real_ruta !== fotoRealRuta) await supabase.storage.from(BUCKET_PROVEEDOR).remove([p.foto_real_ruta]);
+
+  const antes = textoEspecificaciones(actuales.especificaciones);
+  const despues = textoEspecificaciones(nuevas);
+  const cambio = antes !== despues;
+  if (cambio) await supabase.from("wms_compra_eventos").insert({ compra_id: p.compra_id, campo: "especificaciones", valor_antes: antes || null, valor_despues: despues || null, autor: autorDe(cuenta), origen: "proveedor" });
+  if (foto) await adjuntarFoto(supabase, cuenta, p, foto, `Foto real de ${cuenta.proveedor.nombre}${despues ? `: ${despues}` : ""}`);
+  if (cambio || foto) {
+    await avisarAEcomfive(
+      supabase,
+      cuenta,
+      p,
+      "foto",
+      `${cuenta.proveedor.nombre} ${foto ? "subió la foto real" : "anotó las especificaciones"} de ${p.producto}`,
+      despues || "Faltan las especificaciones",
+    );
+  }
+  return { especificaciones: nuevas, fotoRealRuta };
+}
+
+/** Una nota del proveedor en la Actividad de la compra con la foto adjunta. */
+async function adjuntarFoto(supabase: Supabase, cuenta: CuentaProveedor, p: Pedido, foto: FotoRevisada, texto: string) {
+  const { data: nota } = await supabase.from("wms_compra_comentarios").insert({ compra_id: p.compra_id, autor: autorDe(cuenta), texto }).select("id").single();
+  if (!nota) return;
+  await supabase
+    .from("wms_compra_adjuntos")
+    .insert({ compra_id: p.compra_id, comentario_id: nota.id, nombre: foto.nombre, extension: foto.extension, tamano: foto.tamano, clase: "foto", origen: "proveedor", ruta: foto.rutaCompra, subido_por: autorDe(cuenta) });
 }
 
 const SIN_MIGRACION_CAJAS = "Falta correr la migración 0299 (cajas y etiquetas del proveedor) en Supabase.";
@@ -267,20 +356,19 @@ export async function aplicarCotizacion(
   await supabase
     .from("wms_compra_eventos")
     .insert({ compra_id: p.compra_id, campo: "cotizacion", valor_antes: antes, valor_despues: `${entero(cot.unidades)} u. · ${dinero(cot.montoTotal)}`, autor: autorDe(cuenta), origen: "proveedor" });
-  const { data: nota } = await supabase
-    .from("wms_compra_comentarios")
-    .insert({ compra_id: p.compra_id, autor: autorDe(cuenta), texto: `${enProduccion ? "Cotización corregida en producción" : "Cotización"} de ${cuenta.proveedor.nombre}: ${resumen}${comentario ? `\n${comentario}` : ""}` })
-    .select("id")
-    .single();
-  if (foto && nota) {
-    await supabase.from("wms_compra_adjuntos").insert({ compra_id: p.compra_id, comentario_id: nota.id, nombre: foto.nombre, extension: foto.extension, tamano: foto.tamano, clase: "foto", origen: "proveedor", ruta: foto.rutaCompra, subido_por: autorDe(cuenta) });
-  }
+  const texto = `${enProduccion ? "Cotización corregida en producción" : "Cotización"} de ${cuenta.proveedor.nombre}: ${resumen}${comentario ? `\n${comentario}` : ""}`;
+  // Si la foto no pudo pasar a la compra no cuenta como subida: el portal la vuelve a pedir antes del envío.
+  let fotoPuesta = false;
+  if (foto) {
+    await adjuntarFoto(supabase, cuenta, p, foto, texto);
+    fotoPuesta = !(await ponerFotoEnCompra(supabase, cuenta, p, foto)).error;
+  } else await supabase.from("wms_compra_comentarios").insert({ compra_id: p.compra_id, autor: autorDe(cuenta), texto });
   await supabase
     .from("proveedor_pedidos")
-    .update({ comentario_proveedor: comentario || null, cotizado_en: new Date().toISOString(), ...(foto ? { foto_real_ruta: String(entrada.fotoRuta) } : {}) })
+    .update({ comentario_proveedor: comentario || null, cotizado_en: new Date().toISOString(), ...(fotoPuesta ? { foto_real_ruta: String(entrada.fotoRuta) } : {}) })
     .eq("id", p.id);
   // La foto anterior, si se reemplazó.
-  if (foto && p.foto_real_ruta && p.foto_real_ruta !== entrada.fotoRuta) await supabase.storage.from(BUCKET_PROVEEDOR).remove([p.foto_real_ruta]);
+  if (fotoPuesta && p.foto_real_ruta && p.foto_real_ruta !== entrada.fotoRuta) await supabase.storage.from(BUCKET_PROVEEDOR).remove([p.foto_real_ruta]);
 
   const corrigio = p.etapa === "cotizado" || enProduccion;
   await avisarAEcomfive(
@@ -312,6 +400,10 @@ export async function aplicarEnvio(
 
   const { data: compra } = await supabase.from("wms_compras").select("id, etapa, tipo, pais_id, via_envio, fecha_envio, planificacion, anulada_en").eq("id", p.compra_id).maybeSingle();
   if (!compra || compra.anulada_en) return { error: "Este pedido ya no está activo." };
+  // Sin la foto real y las especificaciones no sale (30 dic 2026, pedido de Hernán): es la ficha con la que se publica antes de que llegue la mercancía.
+  const ficha = await leerEspecificaciones(supabase, p.id);
+  if ("error" in ficha) return ficha;
+  if (faltaDeFicha(p.foto_real_ruta, ficha.especificaciones).length) return { error: ERROR_FALTA_FICHA };
   // Las cajas y la etiqueta primero: si algo falla, el pedido sigue en producción y se corrige sin haber marcado el envío. El aviso del envío ya las menciona.
   let guardadas: { cajas: number; etiquetas: string[] } | null = null;
   if (cajas) {

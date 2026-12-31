@@ -9,6 +9,7 @@ import { cargarFotosDeProductos, type FotosDeProductos } from "@/lib/compras/fot
 import type { FilaCompra } from "./def-compras";
 import { SIN_RESTRICCIONES, dentroDelAlcance, enmascarar, restriccionesDe, type RestriccionesCompras } from "./permisos-compras";
 import type { DestinoCatalogo } from "./tiendas";
+import { COLUMNAS_ESPECIFICACIONES, especificacionesDeFila, textoEspecificaciones, type Especificaciones } from "@/lib/proveedor/especificaciones";
 
 /** La cookie con la última vista elegida (todos, un país o Importadora), para que se mantenga al cambiar de pestaña. */
 export const COOKIE_VISTA_COMPRAS = "compras-vista";
@@ -148,7 +149,7 @@ export async function cargarCompras(ver: string | string[] | undefined): Promise
     error ? new Map<string, string>() : inconvenientesP,
     error ? new Map<string, string>() : categoriasP,
     fotosP,
-    error ? new Map<string, { cajas: number | null; etiquetas: number }>() : cargarCajasDeProveedor(supabase),
+    error ? new Map<string, DelProveedor>() : cargarCajasDeProveedor(supabase),
     error ? new Map<string, string>() : cargarRecepciones(supabase),
   ]);
 
@@ -184,6 +185,7 @@ export async function cargarCompras(ver: string | string[] | undefined): Promise
       qtyTotal: num(c.qty_total),
       cajasProveedor: cajasDeProveedor.get(String(c.id))?.cajas ?? null,
       etiquetasCajas: cajasDeProveedor.get(String(c.id))?.etiquetas ?? 0,
+      especificaciones: cajasDeProveedor.get(String(c.id))?.especificaciones ?? null,
       conPortal: cajasDeProveedor.has(String(c.id)),
       montoTotal: num(c.monto_total),
       primerPago: num(c.primer_pago),
@@ -221,17 +223,34 @@ export async function cargarCompras(ver: string | string[] | undefined): Promise
   return { compras, paises, vista, error, verImportadora, restricciones: usuario ? restricciones : SIN_RESTRICCIONES };
 }
 
+/** Lo que el proveedor anotó de una compra en su portal. */
+interface DelProveedor {
+  cajas: number | null;
+  etiquetas: number;
+  especificaciones: Especificaciones | null;
+}
+
 /**
- * Las cajas («Cartons») y las imágenes de etiqueta de cada compra que está en el portal de un proveedor (16 nov 2026, pedido de Hernán para Francis): las que anotó el proveedor o el equipo, que es lo
- * mismo. Una compra que está en el portal sale aunque todavía no tenga cajas (`cajas` null): es la que se puede anotar. Sin la migración 0299 (o si falla) la lista se ve igual, sin esas columnas.
+ * Las cajas («Cartons»), las especificaciones del producto y las imágenes de etiqueta de cada compra que está en el portal de un proveedor (16 nov 2026, pedido de Hernán para Francis): las que anotó el proveedor o el equipo, que es lo
+ * mismo. Una compra que está en el portal sale aunque todavía no tenga cajas (`cajas` null): es la que se puede anotar. Sin la migración 1266 no salen las especificaciones, y sin la 0299 (o si falla) la lista se ve igual, sin esas columnas.
  */
-async function cargarCajasDeProveedor(supabase: ReturnType<typeof createServiceClient>): Promise<Map<string, { cajas: number | null; etiquetas: number }>> {
-  const mapa = new Map<string, { cajas: number | null; etiquetas: number }>();
-  try {
-    const filas = await traerTodasLasFilas<{ compra_id: string; cajas: number | null; etiquetas_rutas: string[] | null; visible: boolean }>((desde, hasta) =>
-      supabase.from("proveedor_pedidos").select("compra_id, cajas, etiquetas_rutas, visible").eq("visible", true).order("compra_id").range(desde, hasta),
+async function cargarCajasDeProveedor(supabase: ReturnType<typeof createServiceClient>): Promise<Map<string, DelProveedor>> {
+  const mapa = new Map<string, DelProveedor>();
+  const leer = (columnas: string) =>
+    traerTodasLasFilas<Record<string, unknown> & { compra_id: string; cajas: number | null; etiquetas_rutas: string[] | null }>(
+      (desde, hasta) =>
+        supabase.from("proveedor_pedidos").select(columnas).eq("visible", true).order("compra_id").range(desde, hasta) as unknown as PromiseLike<{
+          data: (Record<string, unknown> & { compra_id: string; cajas: number | null; etiquetas_rutas: string[] | null })[] | null;
+          error: unknown;
+        }>,
     );
-    for (const f of filas) if (f.visible) mapa.set(f.compra_id, { cajas: f.cajas == null ? null : Number(f.cajas), etiquetas: (f.etiquetas_rutas ?? []).length });
+  try {
+    const base = "compra_id, cajas, etiquetas_rutas";
+    const filas = await leer(`${base}, ${COLUMNAS_ESPECIFICACIONES}`).catch(() => leer(base));
+    for (const f of filas) {
+      const e = especificacionesDeFila(f);
+      mapa.set(f.compra_id, { cajas: f.cajas == null ? null : Number(f.cajas), etiquetas: (f.etiquetas_rutas ?? []).length, especificaciones: textoEspecificaciones(e) ? e : null });
+    }
   } catch {
     // Sin la migración: la lista sigue igual.
   }

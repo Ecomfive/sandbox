@@ -17,19 +17,20 @@ import { Ventana } from "@/components/ui/ventana";
 import { cambioDeUnidades, unitarioDesdeTotal } from "@/lib/proveedor/cotizacion";
 import { clavePlazo, type PedidoPortal } from "@/lib/proveedor/datos";
 import { hojaCotizados, hojaEnviados, hojaPorCotizar, hojaProduccion, type ContextoExcel } from "@/lib/proveedor/excel-portal";
+import { especificacionesEnIdioma, faltaDeFicha, textoEspecificaciones } from "@/lib/proveedor/especificaciones";
 import { diaPanama, hoyPanama, horaPanama } from "@/lib/proveedor/fechas";
 import type { LineaHistorial } from "@/lib/proveedor/historial";
 import { HistorialIcon } from "@/lib/nav-icons";
 import { historialPedidoEcomfive } from "@/app/(app)/compras/tablero-chin/historial-actions";
 import { paisesDe } from "@/lib/proveedor/filtro";
 import type { ResumenPagos } from "@/lib/proveedor/resumen-pagos";
-import { BUCKET_PROVEEDOR } from "@/lib/proveedor/rutas";
 import type { Idioma } from "@/lib/proveedor/textos";
 import { estadoTransito, textoPlazo, type Plazo } from "@/lib/proveedor/transito";
-import { supabase } from "@/lib/supabase/client";
 import type { EtiquetaPedido } from "@/lib/proveedor/etiquetas-datos";
-import { cambiarIdiomaProveedor, cotizarPedido, historialPedidoProveedor, marcarVistoPorProveedor, prepararSubidaFotoReal } from "./actions";
+import { cambiarIdiomaProveedor, cotizarPedido, historialPedidoProveedor, marcarVistoPorProveedor } from "./actions";
 import { PanelCajas, type ResultadoCajas } from "./panel-cajas";
+import { PanelFicha } from "./panel-ficha";
+import { useFotoReal } from "./usar-foto-real";
 import { FormularioClave } from "./cambiar-clave";
 import { PagosChin } from "./pagos-chin";
 import { BarraPlazo, MarcaPrioridad } from "@/components/compras/plazo-prioridad";
@@ -96,6 +97,9 @@ function PortalChinContenido({ cuenta, pedidos, plazos, fotosReales, etiquetas, 
   const [etiquetasDe, setEtiquetasDe] = useState(etiquetas ?? {});
   // Las cajas y la etiqueta: «Marcar enviado» (en producción) o corregirlas (ya enviado).
   const [cajasDe, setCajasDe] = useState<{ p: PedidoPortal; modo: "enviar" | "editar" } | null>(null);
+  // La foto real y las especificaciones: desde su columna o, si faltan, al tocar «Marcar enviado» (después sigue con las cajas).
+  const [fichaDe, setFichaDe] = useState<{ p: PedidoPortal; paraEnviar: boolean } | null>(null);
+  const abrirFicha = soloLectura ? null : (p: PedidoPortal) => setFichaDe({ p, paraEnviar: false });
   const [tab, setTabEstado] = useState<Tab>(tabInicial === "pagos" && !pagos ? "cotizar" : (tabInicial ?? "cotizar"));
   const seleccion = useSeleccion();
   const setTab = (t: Tab) => {
@@ -182,15 +186,17 @@ function PortalChinContenido({ cuenta, pedidos, plazos, fotosReales, etiquetas, 
           de("produccion").length,
           <EnProduccion
             pedidos={de("produccion")}
+            fotos={fotos}
             soloLectura={soloLectura}
-            alMarcarEnviado={(p) => setCajasDe({ p, modo: "enviar" })}
+            alMarcarEnviado={(p) => (faltaDeFicha(p.fotoRealRuta, p.especificaciones).length ? setFichaDe({ p, paraEnviar: true }) : setCajasDe({ p, modo: "enviar" }))}
+            alAbrirFicha={abrirFicha}
             alEditar={soloLectura ? null : setCotizando}
           />,
         )}
       {tab === "enviado" &&
         conFiltro(
           de("enviado").length,
-          <Enviados pedidos={de("enviado")} plazos={plazos} hoy={hoy} etiquetas={etiquetasDe} alEditarCajas={soloLectura ? null : (p) => setCajasDe({ p, modo: "editar" })} />,
+          <Enviados pedidos={de("enviado")} plazos={plazos} hoy={hoy} fotos={fotos} etiquetas={etiquetasDe} alAbrirFicha={abrirFicha} alEditarCajas={soloLectura ? null : (p) => setCajasDe({ p, modo: "editar" })} />,
         )}
       {tab === "pagos" && pagos && (soloLectura && pagosEcomfive ? pagosEcomfive : <PagosChin resumen={pagos.resumen} filas={pagos.filas} cambios={pagos.cambios} soloLectura={soloLectura} />)}
 
@@ -205,6 +211,22 @@ function PortalChinContenido({ cuenta, pedidos, plazos, fotosReales, etiquetas, 
             cambiar(cotizando.id, { ...cambios, etapa: cotizando.etapa === "produccion" ? "produccion" : "cotizado" });
             if (preview) setFotos((f) => ({ ...f, [cotizando.id]: preview }));
             setCotizando(null);
+          }}
+        />
+      )}
+      {fichaDe && (
+        <PanelFicha
+          key={`${fichaDe.p.id}-ficha`}
+          p={fichaDe.p}
+          fotoReal={fichaDe.p.fotoRealRuta || fichaDe.p.etapa === "enviado" ? (fotos[fichaDe.p.id] ?? null) : null}
+          paraEnviar={fichaDe.paraEnviar}
+          alCerrar={() => setFichaDe(null)}
+          alTerminar={({ especificaciones, fotoRealRuta, preview }) => {
+            const cambios = { especificaciones, fotoRealRuta };
+            cambiar(fichaDe.p.id, cambios);
+            if (preview) setFotos((f) => ({ ...f, [fichaDe.p.id]: preview }));
+            if (fichaDe.paraEnviar) setCajasDe({ p: { ...fichaDe.p, ...cambios }, modo: "enviar" });
+            setFichaDe(null);
           }}
         />
       )}
@@ -520,19 +542,53 @@ function Cotizados({ pedidos, fotos, alCorregir }: { pedidos: PedidoPortal[]; fo
   );
 }
 
+/** La foto real y las especificaciones de una fila (dos celdas), con lo que falta y el botón para completarlas (apagado en el Tablero de Ecomfive). */
+function CeldasFicha({ p, foto, alAbrir }: { p: PedidoPortal; foto: string | null; alAbrir: ((p: PedidoPortal) => void) | null }) {
+  const { t, tr, idioma } = useIdioma();
+  const falta = faltaDeFicha(foto, p.especificaciones);
+  const texto = textoEspecificaciones(p.especificaciones, idioma);
+  const boton = falta.length ? t.completarFicha : t.editarFicha;
+  return (
+    <>
+      <td className={claseTdLista}>
+        <Foto url={foto} nombre={tr(p.producto)} real />
+      </td>
+      <td className={`${claseTdLista} max-w-[17rem] min-w-[10rem] text-[13px] whitespace-normal`}>
+        {texto && <span className="block tabular-nums">{texto}</span>}
+        {falta.length > 0 && <span className="block text-xs text-muted-foreground">{t.fichaFalta(falta.map((f) => t.fichaCampos[f]))}</span>}
+        <button
+          type="button"
+          disabled={!alAbrir}
+          onClick={() => alAbrir?.(p)}
+          aria-label={`${boton} ${t.colFotoReal} / ${t.colEspecificaciones}: ${tr(p.producto)}`}
+          className={`mt-0.5 text-xs font-medium text-azul enabled:hover:underline disabled:opacity-60 ${anilloFoco}`}
+        >
+          {boton}
+        </button>
+      </td>
+    </>
+  );
+}
+
 function EnProduccion({
   pedidos,
+  fotos,
   soloLectura,
   alMarcarEnviado,
+  alAbrirFicha,
   alEditar,
 }: {
   pedidos: PedidoPortal[];
+  fotos: Record<string, string>;
   soloLectura: boolean;
   alMarcarEnviado: (p: PedidoPortal) => void;
+  alAbrirFicha: ((p: PedidoPortal) => void) | null;
   alEditar: ((p: PedidoPortal) => void) | null;
 }) {
   const { t } = useIdioma();
-  const hoja = hojaProduccion(pedidos, useContextoExcel());
+  // En producción solo cuenta la foto que subió Shen Zhen: es la que hace falta para marcar el envío.
+  const propias = Object.fromEntries(pedidos.flatMap((p) => (p.fotoRealRuta && fotos[p.id] ? [[p.id, fotos[p.id]]] : [])));
+  const hoja = hojaProduccion(pedidos, useContextoExcel(), propias);
   return (
     <Tarjeta
       titulo={t.produccionTitulo}
@@ -559,12 +615,14 @@ function EnProduccion({
               { texto: t.colUnidades, derecha: true },
               { texto: t.colTotal, derecha: true },
               { texto: t.colConfirmado },
+              { texto: t.colFotoReal },
+              { texto: t.colEspecificaciones },
               { texto: "" },
             ]}
           />
           <tbody>
             {pedidos.map((p) => (
-              <FilaProduccion key={p.id} p={p} soloLectura={soloLectura} alMarcarEnviado={alMarcarEnviado} alEditar={alEditar} />
+              <FilaProduccion key={p.id} p={p} foto={propias[p.id] ?? null} soloLectura={soloLectura} alMarcarEnviado={alMarcarEnviado} alAbrirFicha={alAbrirFicha} alEditar={alEditar} />
             ))}
           </tbody>
         </Tabla>
@@ -575,13 +633,17 @@ function EnProduccion({
 
 function FilaProduccion({
   p,
+  foto,
   soloLectura,
   alMarcarEnviado,
+  alAbrirFicha,
   alEditar,
 }: {
   p: PedidoPortal;
+  foto: string | null;
   soloLectura: boolean;
   alMarcarEnviado: (p: PedidoPortal) => void;
+  alAbrirFicha: ((p: PedidoPortal) => void) | null;
   alEditar: ((p: PedidoPortal) => void) | null;
 }) {
   const { t, idioma, numero, tr, fecha } = useIdioma();
@@ -603,6 +665,7 @@ function FilaProduccion({
       <td className={`${claseTdLista} text-right tabular-nums`}>{numero(p.unidades)}</td>
       <td className={`${claseTdLista} text-right tabular-nums`}>{dinero(p.montoTotal)}</td>
       <td className={`${claseTdLista} tabular-nums`}>{p.confirmadoEn ? fecha(diaPanama(p.confirmadoEn)) : "—"}</td>
+      <CeldasFicha p={p} foto={foto} alAbrir={alAbrirFicha} />
       <td className={`${claseTdLista} text-right`}>
         <span className="inline-flex gap-1.5">
           <button type="button" className={botonNormal} disabled={!alEditar} onClick={() => alEditar?.(p)} aria-label={`${t.editarCotizacion}: ${tr(p.producto)}`}>
@@ -621,13 +684,17 @@ function Enviados({
   pedidos,
   plazos,
   hoy,
+  fotos,
   etiquetas,
+  alAbrirFicha,
   alEditarCajas,
 }: {
   pedidos: PedidoPortal[];
   plazos: Record<string, Plazo>;
   hoy: string;
+  fotos: Record<string, string>;
   etiquetas: Record<string, EtiquetaPedido[]>;
+  alAbrirFicha: ((p: PedidoPortal) => void) | null;
   alEditarCajas: ((p: PedidoPortal) => void) | null;
 }) {
   const { t, idioma, numero, fecha, tr } = useIdioma();
@@ -647,6 +714,7 @@ function Enviados({
     filas.map(({ p, plazo, e, texto }) => ({ p, dias: e.dias, plazo: plazoTexto(plazo), estado: texto })),
     useContextoExcel(),
     Object.fromEntries(Object.entries(etiquetas).flatMap(([id, e]) => (e[0] ? [[id, e[0].url]] : []))),
+    fotos,
   );
   return (
     <Tarjeta
@@ -672,6 +740,8 @@ function Enviados({
               { texto: t.colUnidades, derecha: true },
               { texto: t.colCajas, derecha: true },
               { texto: t.colEtiqueta },
+              { texto: t.colFotoReal },
+              { texto: t.colEspecificaciones },
               { texto: t.colConfirmado },
               { texto: t.colEnviado },
               { texto: t.colDiasTransito },
@@ -710,6 +780,7 @@ function Enviados({
                     "—"
                   )}
                 </td>
+                <CeldasFicha p={p} foto={fotos[p.id] ?? null} alAbrir={alAbrirFicha} />
                 <td className={`${claseTdLista} tabular-nums`}>{p.confirmadoEn ? fecha(diaPanama(p.confirmadoEn)) : "—"}</td>
                 <td className={`${claseTdLista} tabular-nums`}>{fecha(p.fechaEnvio)}</td>
                 <td className={claseTdLista}>
@@ -747,30 +818,12 @@ function PanelCotizar({ p, fotoReal, alCerrar, alCotizar }: { p: PedidoPortal; f
   const [unidades, setUnidades] = useState(String(p.unidades ?? p.unidadesPedidas ?? ""));
   const [total, setTotal] = useState(corrigiendo && p.montoTotal ? String(p.montoTotal) : "");
   const [comentario, setComentario] = useState(p.comentarioProveedor ?? "");
-  const [foto, setFoto] = useState<{ ruta: string; preview: string } | null>(null);
-  const [subiendo, setSubiendo] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { foto, subiendo, elegirFoto } = useFotoReal(p.id, setError);
   const uds = Number(unidades) || 0;
   // El proveedor pone solo las unidades y el monto total; el costo por unidad sale de la fórmula (total ÷ unidades).
   const unitario = uds > 0 && Number(total) > 0 ? unitarioDesdeTotal(Number(total), uds) : null;
-
-  async function elegirFoto(archivo: File | undefined) {
-    if (!archivo) return;
-    setError(null);
-    if (!archivo.type.startsWith("image/")) return setError(t.errorImagen);
-    if (archivo.size > 10 * 1024 * 1024) return setError(t.errorPesoFoto);
-    setSubiendo(true);
-    const permiso = await prepararSubidaFotoReal(p.id, archivo.name);
-    if ("error" in permiso) {
-      setSubiendo(false);
-      return setError(errorEn(permiso.error));
-    }
-    const { error: errorSubida } = await supabase.storage.from(BUCKET_PROVEEDOR).uploadToSignedUrl(permiso.ruta, permiso.token, archivo, { contentType: archivo.type });
-    setSubiendo(false);
-    if (errorSubida) return setError(t.errorSubida);
-    setFoto({ ruta: permiso.ruta, preview: URL.createObjectURL(archivo) });
-  }
 
   async function enviar() {
     setError(null);
@@ -938,6 +991,7 @@ function VentanaHistorial({ p, soloLectura, alCerrar }: { p: PedidoPortal; soloL
     llegada: t.histLlegada,
     nota: t.histNota,
     pagos: t.histPagos,
+    especificaciones: t.histEspecificaciones,
   };
   const ETAPA: Record<string, string> = {
     por_cotizar: t.tabCotizar,
@@ -952,6 +1006,7 @@ function VentanaHistorial({ p, soloLectura, alCerrar }: { p: PedidoPortal; soloL
     if (v === null) return null;
     if (l.tipo === "etapa") return ETAPA[v] ?? v;
     if (l.tipo === "envio" || l.tipo === "llegada") return /^\d{4}-\d{2}-\d{2}/.test(v) ? fecha(v.slice(0, 10)) : v;
+    if (l.tipo === "especificaciones") return especificacionesEnIdioma(v, idioma);
     if (l.tipo === "nota" || l.tipo === "pagos") return traducciones[v.trim()] ?? tr(v);
     return v;
   };

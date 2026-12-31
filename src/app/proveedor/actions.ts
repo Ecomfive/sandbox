@@ -1,7 +1,8 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { aplicarCajas, aplicarCotizacion, aplicarEnvio } from "@/lib/proveedor/aplicar";
+import { aplicarCajas, aplicarCotizacion, aplicarEnvio, aplicarFicha } from "@/lib/proveedor/aplicar";
+import type { Especificaciones } from "@/lib/proveedor/especificaciones";
 import { idiomaDeCuenta } from "@/lib/proveedor/cuenta";
 import type { LineaHistorial } from "@/lib/proveedor/historial";
 import { direccionesDeEtiquetas, type EtiquetaPedido } from "@/lib/proveedor/etiquetas-datos";
@@ -30,7 +31,7 @@ export async function prepararSubidaFotoReal(pedidoId: string, nombreArchivo: st
   const supabase = createServiceClient();
   const { data } = await supabase.from("proveedor_pedidos").select("proveedor_id, etapa, visible").eq("id", pedidoId).maybeSingle();
   if (!data || data.proveedor_id !== cuenta.proveedor.id || !data.visible) return { error: "Ese pedido ya no está en tu portal." };
-  if (data.etapa !== "por_cotizar" && data.etapa !== "cotizado" && data.etapa !== "produccion") return { error: "Este pedido ya no se cotiza." };
+  if (!["por_cotizar", "cotizado", "produccion", "enviado"].includes(data.etapa as string)) return { error: "Este pedido ya no se cotiza." };
   const ruta = rutaFotoReal(cuenta.proveedor.id, pedidoId, String(nombreArchivo ?? ""), randomUUID());
   if (!ruta) return { error: "No se pudo preparar la subida." };
   const { data: firmada, error } = await supabase.storage.from(BUCKET_PROVEEDOR).createSignedUploadUrl(ruta);
@@ -52,6 +53,17 @@ export async function cotizarPedido(
     comentario: datos.comentario,
     fotoRuta: datos.fotoRuta || undefined,
   });
+}
+
+/** La foto real (ya subida) y las especificaciones del producto de un pedido en producción o ya enviado. */
+export async function guardarFichaProducto(
+  pedidoId: string,
+  datos: { especificaciones: { [K in keyof Especificaciones]: string }; fotoRuta: string | null },
+): Promise<{ error: string } | { especificaciones: Especificaciones; fotoRealRuta: string | null }> {
+  const cuenta = await cuentaProveedorActual();
+  if (!cuenta) return SIN_SESION;
+  if (!esUuid(pedidoId) || !datos || typeof datos !== "object") return { error: "Pedido no válido." };
+  return aplicarFicha(cuenta, pedidoId, { especificaciones: datos.especificaciones, fotoRuta: datos.fotoRuta || undefined });
 }
 
 /** Dirección firmada para subir una imagen de la etiqueta de las cajas de un pedido (en producción o ya enviado) directo al almacenamiento. */

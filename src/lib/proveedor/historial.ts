@@ -14,7 +14,7 @@ export interface EventoCompra {
   origen: string | null;
 }
 
-export type TipoHistorial = "cotizacion" | "unidades" | "monto" | "cantidad" | "etapa" | "envio" | "llegada" | "nota" | "pagos";
+export type TipoHistorial = "cotizacion" | "unidades" | "monto" | "cantidad" | "etapa" | "envio" | "llegada" | "nota" | "pagos" | "especificaciones";
 
 export interface LineaHistorial {
   fecha: string;
@@ -38,6 +38,7 @@ const TIPO_DE_CAMPO: Readonly<Record<string, TipoHistorial>> = {
   fechaLlegada: "llegada",
   notaProveedor: "nota",
   registroPagos: "pagos",
+  especificaciones: "especificaciones",
 };
 
 /** De «SKU · Nombre · 1.040 u. · $1.270,00» queda «1.040 u. · $1.270,00»: el proveedor no ve nuestros códigos. */

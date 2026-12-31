@@ -4,7 +4,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fechasDeConfirmacion, historialDePedido, type EventoCompra, type LineaHistorial } from "./historial";
 
-const CAMPOS = ["cotizacion", "qtyTotal", "montoTotal", "productoAgregado", "productoCambiado", "productoQuitado", "etapa", "fechaEnvio", "fechaLlegada", "notaProveedor", "registroPagos"];
+const CAMPOS = ["cotizacion", "qtyTotal", "montoTotal", "productoAgregado", "productoCambiado", "productoQuitado", "etapa", "fechaEnvio", "fechaLlegada", "notaProveedor", "registroPagos", "especificaciones"];
 
 /** El historial de un pedido visible del proveedor, o el error como valor. Devuelve también el país, para que quien llama lo compruebe. */
 export async function cargarHistorialPedido(

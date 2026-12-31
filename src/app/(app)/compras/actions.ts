@@ -102,6 +102,9 @@ async function borrarFotoSiEsNuestra(url: string | null) {
   const supabase = createServiceClient();
   const { count, error } = await supabase.from("wms_compras").select("id", { count: "exact", head: true }).eq("foto_url", url);
   if (error || (count ?? 0) > 0) return;
+  // Tampoco si está entre las fotos que se prepararon en Prepublicación.
+  const preparadas = await supabase.from("prepublicaciones").select("id", { count: "exact", head: true }).contains("fotos", JSON.stringify([ruta]));
+  if (preparadas.error || (preparadas.count ?? 0) > 0) return;
   await supabase.storage.from(BUCKET_FOTOS).remove([ruta]);
 }
 

@@ -85,6 +85,8 @@ export function FotosPrepublicacion({ f, fijo, refPre, alCambio }: { f: FilaPrep
       if (nuevas.length && (await guardar([...fotos, ...nuevas]))) mostrarToast(nuevas.length === 1 ? "Foto subida" : `${nuevas.length} fotos subidas`);
     });
 
+  // La foto real del proveedor llegó después de preparar las fotos: se ofrece, no se cambia sola lo que alguien ya eligió.
+  const delProveedor = f.proveedor?.foto && !fotos.includes(f.proveedor.foto) ? f.proveedor.foto : null;
   const cuantas = Math.max(1, Math.min(MIN_FOTOS_CREAR - fotos.length, MAX_FOTOS_CREAR - fotos.length));
   const generar = () =>
     hacer("La IA está pensando las fotos...", async () => {
@@ -150,6 +152,22 @@ export function FotosPrepublicacion({ f, fijo, refPre, alCambio }: { f: FilaPrep
           </li>
         ))}
       </ul>
+      {delProveedor && !fijo && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg bg-muted p-2 text-sm">
+          <button type="button" onClick={() => setVista(delProveedor)} aria-label="Ver grande la foto real del proveedor" className={`overflow-hidden rounded-md border border-border ${anilloFoco}`}>
+            <img src={delProveedor} alt="" loading="lazy" className="h-12 w-12 object-cover" />
+          </button>
+          <span className="flex-1">El proveedor subió la foto real.</span>
+          <button
+            type="button"
+            disabled={!!ocupado || fotos.length >= MAX_FOTOS_CREAR}
+            onClick={() => hacer("Guardando...", async () => void (await guardar([...fotos, delProveedor])))}
+            className={claseBoton}
+          >
+            Agregar foto
+          </button>
+        </div>
+      )}
       {editando && !fijo && (
         <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
           <label className="flex flex-col gap-1">

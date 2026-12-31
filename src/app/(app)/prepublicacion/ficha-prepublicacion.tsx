@@ -16,6 +16,7 @@ import { montoDePais } from "@/lib/moneda/simbolo";
 import { AnalisisCompetenciaIcon, ComprasIcon, CopiarIcon, EtiquetaIcon, FotosIcon, MargenIcon, RayoIcon } from "@/lib/nav-icons";
 import { plataformaDe } from "@/lib/plataformas";
 import { avisosNombreProducto, formatearNombreProducto } from "@/lib/producto/nombre-producto";
+import { contenidoParaNombre, textoContenido, textoEspecificaciones } from "@/lib/proveedor/especificaciones";
 import { leerMonto, precioParaMargen } from "@/lib/publicaciones/calculadora";
 import { MAX_NOMBRE_CREAR, MIN_DESCRIPCION_CREAR } from "@/lib/publicaciones/crear-dropi";
 import { descripcionAHtml, medirDescripcion } from "@/lib/publicaciones/descripcion-dropi";
@@ -253,6 +254,12 @@ function Datos({ f, datos, ctx, refPre, alCambio }: { f: FilaPrepublicacion; dat
   const largo = conRegla.length;
   const medida = medirDescripcion(descripcionAHtml(descripcion));
   const fijo = !ctx.puedeEscribir || f.estado === "publicado" || (!!f.envio && f.envio.estado !== "borrador");
+  // Lo que mandó el proveedor desde su portal: ya viene puesto si aquí no se había guardado otra cosa.
+  const e = f.proveedor?.especificaciones ?? null;
+  const delProveedor = textoEspecificaciones(e);
+  const otras = !!e && (["peso", "largo", "ancho", "alto"] as const).some((k) => e[k] !== null && e[k] !== leerMonto(m[k]));
+  const contenido = e && contenidoParaNombre(e);
+  const sinPresentacion = !!contenido && !/\d\s*(cap|sg|gr|kg|ml|tabletas|gomitas|sobres|parches|piezas)\b/i.test(conRegla);
   const agregar = () => {
     const c = otra.trim().slice(0, 60);
     if (c && !categorias.includes(c)) setCategorias([...categorias, c].slice(0, 5));
@@ -285,6 +292,31 @@ function Datos({ f, datos, ctx, refPre, alCambio }: { f: FilaPrepublicacion; dat
   return (
     <Seccion icono={EtiquetaIcon} titulo="Nombre y datos">
       <fieldset disabled={fijo} className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0">
+        {e && delProveedor && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted px-3 py-2 text-sm">
+            <span>
+              <span className="text-muted-foreground">Del proveedor ({numeroOC(f.proveedor!.numero)}):</span> <span className="font-medium tabular-nums">{delProveedor}</span>
+            </span>
+            {!fijo && (sinPresentacion || otras) && (
+              <span className="flex flex-wrap gap-2">
+                {sinPresentacion && (
+                  <button type="button" onClick={() => setNombre(formatearNombreProducto(`${nombre} ${contenido}`))} className={claseSecundario}>
+                    Poner «{contenido}» en el nombre
+                  </button>
+                )}
+                {otras && (
+                  <button
+                    type="button"
+                    onClick={() => setM({ peso: aTexto(e.peso ?? leerMonto(m.peso)), largo: aTexto(e.largo ?? leerMonto(m.largo)), ancho: aTexto(e.ancho ?? leerMonto(m.ancho)), alto: aTexto(e.alto ?? leerMonto(m.alto)) })}
+                    className={claseSecundario}
+                  >
+                    Usar su peso y medidas
+                  </button>
+                )}
+              </span>
+            )}
+          </div>
+        )}
         <Campo etiqueta="Nombre público" id="pp-nombre" obligatorio>
           <input id="pp-nombre" value={nombre} maxLength={300} autoComplete="off" onChange={(e) => setNombre(e.target.value)} onBlur={() => conRegla && setNombre(conRegla)} className={`${fieldClass} w-full`} />
         </Campo>
@@ -425,7 +457,7 @@ function Publicar({ f, ctx, refPre, alCambio }: { f: FilaPrepublicacion; ctx: Co
   async function copiar() {
     const plata = (n: number | null) => (n === null ? "—" : montoDePais(n, ctx.pais.codigo));
     try {
-      await navigator.clipboard.writeText(textoParaPublicar({ ...f.datos, sku: f.codigo, precio: plata(f.precio), precioSugerido: plata(f.precioSugerido), fotos: f.fotos }));
+      await navigator.clipboard.writeText(textoParaPublicar({ ...f.datos, sku: f.codigo, presentacion: f.proveedor && textoContenido(f.proveedor.especificaciones), precio: plata(f.precio), precioSugerido: plata(f.precioSugerido), fotos: f.fotos }));
       mostrarToast("Datos copiados");
     } catch {
       mostrarToast("No se pudo copiar.", "destructive");
