@@ -5,7 +5,7 @@ import { alertasDe, type DatosAlerta } from "./alertas";
 import { archivosQueSube, cobroDe, debitoDeReembolso, depositosPorAcreditar, type DatosCobro } from "./cobros";
 import { comoTexto, editableDeFicha, motivoValido } from "./editables";
 import { marcaDeCierre, mesElegido, mesesDeReporteria, mesesHasta, tiendasDeReporteria } from "./periodo";
-import { leerPrefactura, validarFilaPrefactura } from "./prefactura";
+import { leerPrefactura, validarFilaPrefactura, guiasRepetidas } from "./prefactura";
 import { costosDelMes, filaDeTienda, margenDe, motivos, numerosFaltantes, reembolsadoEnShopify, reembolsosDe, rentaPorProducto, repartidosPorUnidades, totalTiendas } from "./resumen";
 import type { LineaRep, PedidoRep } from "./tipos";
 import { cobrosDeMas, costoDeSalidas, salidasDe, type FilaReparto, type GuiaRep } from "./salidas";
@@ -199,4 +199,13 @@ test("quien concilia sube el informe de pagos aunque vea la Reportería en solo 
   assert.equal(q(true, true, false), "pagos");
   assert.equal(q(false, false), null);
   assert.equal(q(false, true, false, false), null);
+});
+
+test("una guía que ya venía en otra prefactura se señala; volver a subir el mismo archivo, no", () => {
+  const f = (guia: string, valor: number, huella: string) => ({ guia, valor, huella, fecha: "2026-11-28", concepto: null, numeroPedido: "#1" });
+  const antes = [{ guia: "A1000", valor: 5, huella: "a#1", archivo: "nov.xlsx" }];
+  assert.deepEqual(guiasRepetidas([f("A1000", 5, "a#1"), f("B1000", 6, "b#1")], antes, "dic.xlsx"), [{ guia: "A1000", pedido: "#1", valor: 5, antes: "nov.xlsx", valorAntes: 5 }]);
+  assert.deepEqual(guiasRepetidas([f("A1000", 5.5, "c#1")], antes, "dic.xlsx").map((g) => g.valor), [5.5]);
+  assert.deepEqual(guiasRepetidas([f("A1000", 5, "a#1")], antes, "otro nombre.xlsx"), []);
+  assert.deepEqual(guiasRepetidas([f("A1000", 5, "a#1"), f("B1000", 6, "b#1")], antes, "nov (1).xlsx"), []);
 });

@@ -1,4 +1,4 @@
-// Las funciones de la migración 1230 que guardan Cobros de tiendas de una vez, en un Postgres de prueba (PGlite). Sin PGlite se salta. Correr con
+// Las funciones de las migraciones 1230, 1264 y 1277 que guardan Cobros de tiendas de una vez, en un Postgres de prueba (PGlite). Sin PGlite se salta. Correr con
 // `PGLITE_DIR=<carpeta de @electric-sql/pglite>` si no está instalado en el proyecto.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -32,6 +32,9 @@ async function base(): Promise<Base | null> {
   `);
   const sql = readFileSync(join(process.cwd(), "supabase/migrations/1230_cobros_de_tiendas.sql"), "utf8");
   await db.exec(sql.slice(0, sql.indexOf("-- La cuenta de ahorros de BAC donde cae")));
+  await db.exec(readFileSync(join(process.cwd(), "supabase/migrations/1264_cobros_transacciones.sql"), "utf8"));
+  // Se puede correr dos veces.
+  for (let n = 0; n < 2; n++) await db.exec(readFileSync(join(process.cwd(), "supabase/migrations/1277_cobros_varios_pagos_y_propinas.sql"), "utf8"));
   for (let n = 1; n <= 6; n++) await db.query("insert into conc_lineas(id) values ($1)", [linea(n)]);
   for (let n = 1; n <= 6; n++) await db.query("insert into ven_ordenes(id) values ($1)", [orden(n)]);
   for (let n = 1; n <= 4; n++) await db.query("insert into conc_fuentes_cobro(id) values ($1)", [cobro(n)]);
@@ -52,7 +55,7 @@ test("guardar una línea: todo o nada, una sola vez, y sin pisar lo hecho a mano
   assert.equal((await uno("select linea_id from cob_comprobantes where id = $1", [comprobante(1)])).linea_id, linea(1));
 
   // El segundo pedido ya se cobró: no queda ni el primero, ni la línea, ni el cobro.
-  await assert.rejects(guardar(2, datos({ pedidos: [pedido(2, NUVO, 5), pedido(1, NUVO, 5)], cobros: [cobro(2)] })), /duplicate key/);
+  await assert.rejects(guardar(2, datos({ pedidos: [pedido(2, NUVO, 5), pedido(1, NUVO, 5)], cobros: [cobro(2)] })), /COBROS: el pedido #1 ya está cobrado completo/);
   await assert.rejects(guardar(2, datos({ pedidos: [pedido(2, NUVO, 5)], cobros: [cobro(1)] })), /COBROS:/);
   assert.equal((await uno("select count(*)::int n from cob_pedidos where linea_id = $1", [linea(2)])).n, 0);
   assert.equal((await uno("select count(*)::int n from cob_lineas where linea_id = $1", [linea(2)])).n, 0);
@@ -130,4 +133,51 @@ test("la cuenta de MiPOS no se repite: «Punto de venta» ya es esa, y solo se c
   await db.exec(crear);
   await db.exec(crear);
   assert.deepEqual(await nombres(), ["BAC OCEANS", "BAC OCEANS MIPOS"]);
+});
+
+test("un pedido con varios pagos: no se da por completo hasta que la suma da su venta, y al quitar uno vuelve a quedar incompleto", async (t) => {
+  const db = await base();
+  if (!db) return t.skip("PGlite no está instalado");
+  const guardar = (n: number, d: object) => db.query("select cob_guardar_linea($1, $2, false)", [linea(n), JSON.stringify(datos(d))]);
+  const pagos = async () => (await db.query("select linea_id l, cobrado::float c, parcial p, acreditado_en is not null a from cob_pedidos where orden_id = $1 order by linea_id", [orden(1)])).rows.map((r) => [r.c, r.p, r.a]);
+  const pago = (cobrado: number, parcial: boolean) => pedido(1, NUVO, cobrado, { esperado: 30, parcial });
+  await guardar(1, { pedidos: [pago(20, true)] });
+  assert.deepEqual(await pagos(), [[20, true, false]]);
+  await guardar(2, { pedidos: [pago(9, true)] });
+  assert.deepEqual(await pagos(), [[20, true, false], [9, true, false]]);
+  await guardar(3, { pedidos: [pago(1, false)] });
+  assert.deepEqual(await pagos(), [[20, false, false], [9, false, false], [1, false, false]]);
+  await assert.rejects(guardar(4, { pedidos: [pago(1, false)] }), /ya está cobrado completo/);
+  // Quitar uno ya acreditado: los otros dejan de estarlo.
+  await db.query("update cob_pedidos set acreditado_en = now() where linea_id <> $1", [linea(3)]);
+  await db.query("select cob_desconciliar($1, 'm', '{}', null, 'Carmen')", [linea(3)]);
+  assert.deepEqual(await pagos(), [[20, true, false], [9, true, false]]);
+  // Se acepta que falta un dólar.
+  assert.equal((await db.query("select cob_cerrar_incompleto($1, 'acordado', 'Carmen') r", [orden(1)])).rows[0].r, true);
+  assert.deepEqual(await pagos(), [[20, false, false], [9, false, false]]);
+  // Y si al final llega, entra igual, acreditado como los demás.
+  await db.query("update cob_pedidos set acreditado_en = now()");
+  await guardar(5, { pedidos: [pago(1, false)] });
+  assert.deepEqual((await pagos()).at(-1), [1, false, true]);
+  // La reversa no borra un pedido con varios pagos: se detiene.
+  await assert.rejects(db.exec(readFileSync(join(process.cwd(), "supabase/rollbacks/1277_rollback.sql"), "utf8")), /varios pagos/);
+});
+
+test("la propina no es venta, pero la tienda que recibió el dinero la debe; se puede corregir mientras no esté en un pago semanal", async (t) => {
+  const db = await base();
+  if (!db) return t.skip("PGlite no está instalado");
+  const uno = async (s: string, p: unknown[] = []) => (await db.query(s, p)).rows[0];
+  await db.query("select cob_guardar_linea($1, $2, false)", [linea(1), JSON.stringify(datos({ ajuste: 2.01, pedidos: [pedido(1, KENKU, 37, { esperado: 34.99 })] }))]);
+  const pago = String((await uno("select id from cob_pedidos")).id);
+  const marcar = async (n: number) => (await uno("select cob_marcar_propina($1, $2) r", [pago, n])).r;
+  assert.equal(await marcar(2.01), true);
+  assert.deepEqual(await uno("select cobrado::float c, propina::float p from cob_pedidos"), { c: 34.99, p: 2.01 });
+  assert.equal((await uno("select ajuste from cob_lineas")).ajuste, null);
+  await db.query("select cob_deuda_de_linea($1, $2, $3, $4, null, 'x')", [linea(1), [NUVO], NUVO, JSON.stringify(NOMBRES)]);
+  assert.equal((await uno("select monto::float m from fin_tiendas_cuentas")).m, 37);
+  assert.equal(await marcar(37), false);
+  await db.query("update cob_pedidos set propina_semana = '2026-12-31'");
+  assert.equal(await marcar(0), false);
+  await db.exec(readFileSync(join(process.cwd(), "supabase/rollbacks/1277_rollback.sql"), "utf8"));
+  assert.equal((await uno("select cobrado::float c from cob_pedidos")).c, 37);
 });

@@ -72,7 +72,7 @@ export function DetalleTransaccion({ f, comprobantes, tiendas, puedeEscribir, ab
           </div>
         )}
       </Bloque>
-      {hecha && <TablaPedidos pedidos={f.pedidos} titulo="Pedidos" />}
+      {hecha && <TablaPedidos pedidos={f.pedidos} titulo="Pedidos" puedeEscribir={puedeEscribir} />}
       {(sePuede || (puedeEscribir && hecha)) && (
         <div className="flex flex-col gap-3 border-t border-border px-4 py-3">
           <div>

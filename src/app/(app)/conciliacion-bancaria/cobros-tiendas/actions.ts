@@ -2,10 +2,11 @@
 
 import { registrarAuditoria } from "@/lib/auditoria";
 import type { UsuarioActual } from "@/lib/auth";
-import { mezclaDeTiendas, observacionEscrita } from "@/lib/conciliacion/cobros-vista";
-import { COBROS_DESDE, centavos, pedidosEscritos, plata, repartosEnEfectivo, tiendasDeCuenta, TIPOS_INGRESO, type CuentaCobros, type PedidoCobrado, type RepartoEnEfectivo, type Resultado } from "@/lib/conciliacion/cobros-tiendas";
+import { esComoDiferencia, mezclaDeTiendas, observacionEscrita, repartirEntrada, type ComoDiferencia, type PedidoPorCobrar } from "@/lib/conciliacion/cobros-vista";
+import { COBROS_DESDE, centavos, MINIMO_PROPINA, pedidosEscritos, plata, repartosEnEfectivo, separarPropina, tiendasDeCuenta, TIPOS_INGRESO, type CuentaCobros, type PedidoCobrado, type RepartoEnEfectivo, type Resultado } from "@/lib/conciliacion/cobros-tiendas";
 import { MODULO_COBROS, tiendasYCuentas } from "@/lib/conciliacion/cobros-tiendas-contexto";
-import { agregarPedidos, AVISO_AJENA, cruzarCobros, debe, descubrirComprobantes, elegirDeudora, guardarConciliada, guardarOtroIngreso, guardarReporte, leerEfectivo, sinAlmohadilla, SIN_MIGRACION_COBROS, yaSeUso, type Quien, type TiendaCobros } from "@/lib/conciliacion/cobros-tiendas-datos";
+import { agregarPedidos, AVISO_AJENA, cruzarCobros, debe, descubrirComprobantes, elegirDeudora, faltaDelPedido, guardarConciliada, guardarOtroIngreso, guardarReporte, leerEfectivo, pagosPorPedido, ponerAlDia, sinAlmohadilla, SIN_MIGRACION_COBROS, yaSeUso, type Quien, type TiendaCobros } from "@/lib/conciliacion/cobros-tiendas-datos";
+import { quitarPropina } from "@/lib/despacho/propinas-banco";
 import { avisarAlAsesor, cerrarNoAparece } from "@/lib/tienda/adelantado-servidor";
 import { COLUMNAS_PAGO, esperaPago, textoNoAparece, type PagoDePedido } from "@/lib/tienda/pago-anticipado";
 import { abrirComprobante, acreditarSiguientes, buscarDeAsesores, deshacerLinea, leerComprobantes, pagarEnShopify, reintentarComprobante } from "@/lib/conciliacion/cobros-tiendas-servidor";
@@ -188,25 +189,28 @@ export async function marcarPagadosCobros(ordenIds: string[]): Promise<Falla | {
 // ── A mano ───────────────────────────────────────────────────────────────────
 
 /** Busca los pedidos escritos en las tres tiendas y revisa que se puedan cobrar. */
-async function pedidosDeTexto(c: Contexto, texto: string, paraCobrar = true): Promise<Falla | { id: string; numero: string; tienda: string; total: number }[]> {
+async function pedidosDeTexto(c: Contexto, texto: string, paraCobrar = true): Promise<Falla | PedidoPorCobrar[]> {
   const escritos = pedidosEscritos(texto).slice(0, 60);
   if (!escritos.length) return { error: "Escribe el número de al menos un pedido." };
   const variantes = [...new Set(escritos.flatMap((e) => [e.numero, `#${e.numero}`]))];
   const { data, error } = await c.supabase.from("ven_ordenes").select("id, numero, total, unidad_id, estado_entrega").in("unidad_id", c.tiendas.map((t) => t.id)).in("numero", variantes);
   if (error) throw new Error(error.message);
   const tiendaDe = new Map(c.tiendas.map((t) => [t.id, t.nombre]));
-  const salida: { id: string; numero: string; tienda: string; total: number }[] = [];
+  const salida: PedidoPorCobrar[] = [];
   for (const e of escritos) {
     const hay = (data ?? []).filter((o) => sinAlmohadilla(o.numero).toUpperCase() === e.numero && (!e.tienda || tiendaDe.get(o.unidad_id as string) === e.tienda));
     if (!hay.length) return { error: `No existe el pedido #${e.numero}${e.tienda ? ` en ${e.tienda}` : ""}.` };
     if (hay.length > 1) return { error: `#${e.numero} existe en ${hay.map((o) => tiendaDe.get(o.unidad_id as string)).join(" y ")}: escribe también la tienda, por ejemplo «${e.numero} ${tiendaDe.get(hay[0].unidad_id as string)}».` };
     if (paraCobrar && hay[0].estado_entrega === "cancelada") return { error: `El pedido #${e.numero} está cancelado.` };
-    salida.push({ id: hay[0].id as string, numero: sinAlmohadilla(hay[0].numero), tienda: tiendaDe.get(hay[0].unidad_id as string)!, total: Number(hay[0].total) || 0 });
+    salida.push({ id: hay[0].id as string, numero: sinAlmohadilla(hay[0].numero), tienda: tiendaDe.get(hay[0].unidad_id as string)!, total: Number(hay[0].total) || 0, falta: Number(hay[0].total) || 0 });
   }
   if (!paraCobrar) return salida;
-  const { data: ya } = await c.supabase.from("cob_pedidos").select("numero").in("orden_id", salida.map((o) => o.id));
-  if (ya?.length) return { error: `${ya.map((x) => `#${x.numero}`).join(", ")} ya se cobró en otra línea del banco.` };
-  return salida;
+  // Un pedido acepta otro pago mientras lo que entró no cubra su venta (31 dic 2026).
+  const pagos = await pagosPorPedido(c.supabase, salida.map((o) => o.id));
+  const conFalta = salida.map((o) => (pagos.has(o.id) ? { ...o, falta: faltaDelPedido(o.total, pagos.get(o.id)!.suma) } : o));
+  const completos = conFalta.filter((o) => pagos.has(o.id) && !o.falta);
+  if (completos.length) return { error: `${completos.map((o) => `#${o.numero}`).join(", ")} ya se cobró completo en otra línea del banco.` };
+  return conFalta;
 }
 
 export interface PedidoPorConfirmar {
@@ -215,6 +219,8 @@ export interface PedidoPorConfirmar {
   tienda: string;
   cliente: string | null;
   total: number;
+  /** Lo que todavía no ha entrado: menos que el total si ya tiene un pago. */
+  falta: number;
   estado: string;
 }
 const ESTADO_PEDIDO: Record<string, string> = { pendiente: "Sin salir", en_transito: "En camino", entregada: "Entregado", devuelta: "Devuelto", cancelada: "Cancelado" };
@@ -259,7 +265,7 @@ export async function revisarPedidosCobro(destino: DestinoCobro, pedidos: string
     ]);
     const nombreDe = new Map((clientes ?? []).map((x) => [x.orden_id as string, x.nombre as string | null]));
     const estadoDe = new Map((estados ?? []).map((x) => [x.id as string, String(x.estado_entrega ?? "pendiente")]));
-    const suma = os.reduce((t, o) => t + centavos(o.total), 0);
+    const suma = os.reduce((t, o) => t + centavos(o.falta), 0);
     return {
       pedidos: os.map((o) => ({ ...o, cliente: nombreDe.get(o.id) ?? null, estado: ESTADO_PEDIDO[estadoDe.get(o.id) ?? ""] ?? "Sin estado" })),
       suma: suma / 100,
@@ -288,8 +294,8 @@ export async function repartosDeLinea(lineaId: string): Promise<Falla | { repart
   }
 }
 
-/** Concilia una línea con los pedidos que escribe la persona. Si no suma lo mismo, lo dice y pide aceptar la diferencia. */
-export async function conciliarCobroAMano(lineaId: string, pedidos: string, motivo: string, aceptaDiferencia: boolean): Promise<Falla | { diferencia: number } | { ok: true }> {
+/** Concilia una línea con los pedidos que escribe la persona. Si no suma lo mismo, lo dice y pide elegir qué es la diferencia. */
+export async function conciliarCobroAMano(lineaId: string, pedidos: string, motivo: string, como: ComoDiferencia | null): Promise<Falla | { diferencia: number } | { ok: true }> {
   const c = await entrar();
   if ("error" in c) return c;
   const m = motivoDe(motivo);
@@ -302,14 +308,13 @@ export async function conciliarCobroAMano(lineaId: string, pedidos: string, moti
     if ("error" in os) return os;
     const mezcla = l.cuenta.clave !== "mipos" ? mezclaDeTiendas(os.map((o) => o.tienda)) : null;
     if (mezcla) return { error: mezcla };
-    const suma = os.reduce((t, o) => t + o.total, 0);
-    const diferencia = (centavos(l.monto) - centavos(suma)) / 100;
-    if (diferencia && !aceptaDiferencia) return { diferencia };
-    const cobrados: PedidoCobrado[] = os.map((o) => ({ ordenId: o.id, numero: o.numero, tienda: o.tienda, esperado: o.total, cobrado: os.length === 1 ? l.monto : o.total, cobroId: null, comprobanteId: null }));
+    const reparto = repartirEntrada(os, l.monto, esComoDiferencia(como) ? como : null, null);
+    if (!("pedidos" in reparto)) return reparto;
     const tiendas = [...new Set(os.map((o) => o.tienda))];
-    const r: Resultado = { lineaId: l.id, estado: "conciliado", metodo: "a_mano", motivo: "Conciliada a mano", avisos: [], tienda: tiendas.length === 1 ? tiendas[0] : null, cobros: [], comprobantes: l.propia?.propuesta?.comprobantes ?? [], pedidos: cobrados };
-    if (!(await guardarConciliada(c.supabase, r, l.cuenta.clave, c.tiendas, c.quien, { motivo: m, ...(diferencia ? { ajuste: diferencia } : {}) }))) return { error: OTRA_PERSONA };
-    await auditar("conciliar_cobro_a_mano", l.id, `${plata(l.monto)} del ${l.fecha} con ${os.map((o) => `#${o.numero}`).join(", ")}${diferencia ? `, diferencia ${plata(diferencia)}` : ""}: ${m}`);
+    const r: Resultado = { lineaId: l.id, estado: "conciliado", metodo: "a_mano", motivo: "Conciliada a mano", avisos: [], tienda: tiendas.length === 1 ? tiendas[0] : null, cobros: [], comprobantes: l.propia?.propuesta?.comprobantes ?? [], pedidos: reparto.pedidos };
+    if (!(await guardarConciliada(c.supabase, r, l.cuenta.clave, c.tiendas, c.quien, { motivo: m, ...(reparto.ajuste ? { ajuste: reparto.ajuste } : {}) }))) return { error: OTRA_PERSONA };
+    await ponerAlDia(c.supabase, c.tiendas, c.cuentas);
+    await auditar("conciliar_cobro_a_mano", l.id, `${plata(l.monto)} del ${l.fecha} con ${os.map((o) => `#${o.numero}`).join(", ")}${reparto.detalle}: ${m}`);
     return { ok: true };
   } catch (e) {
     return falla(e, "No se pudo conciliar.");
@@ -317,7 +322,7 @@ export async function conciliarCobroAMano(lineaId: string, pedidos: string, moti
 }
 
 /** Acepta la diferencia de una línea cuyo comprobante y pedidos ya se conocen. */
-export async function ajustarCobro(lineaId: string, motivo: string): Promise<Falla | { ok: true }> {
+export async function ajustarCobro(lineaId: string, motivo: string, como: ComoDiferencia = "diferencia"): Promise<Falla | { ok: true }> {
   const c = await entrar();
   if ("error" in c) return c;
   const m = motivoDe(motivo);
@@ -328,13 +333,20 @@ export async function ajustarCobro(lineaId: string, motivo: string): Promise<Fal
     if (l.hecha) return { error: YA_HECHA };
     const p = l.propia?.propuesta;
     if (!p?.pedidos?.length) return { error: "Esa línea no tiene pedidos propuestos: usa «Conciliar a mano»." };
-    const { data: ya } = await c.supabase.from("cob_pedidos").select("numero").in("orden_id", p.pedidos.map((x) => x.ordenId));
-    if (ya?.length) return { error: `${ya.map((x) => `#${x.numero}`).join(", ")} ya se cobró en otra línea del banco.` };
-    const ajuste = (centavos(l.monto) - p.pedidos.reduce((t, x) => t + centavos(x.esperado), 0)) / 100;
+    const pagos = await pagosPorPedido(c.supabase, p.pedidos.map((x) => x.ordenId));
+    const os = p.pedidos.map((x): PedidoPorCobrar => ({ id: x.ordenId, numero: x.numero, tienda: x.tienda, total: x.esperado, falta: pagos.has(x.ordenId) ? faltaDelPedido(x.esperado, pagos.get(x.ordenId)!.suma) : x.esperado }));
+    const completos = os.filter((o) => pagos.has(o.id) && !o.falta);
+    if (completos.length) return { error: `${completos.map((o) => `#${o.numero}`).join(", ")} ya se cobró completo en otra línea del banco.` };
+    const reparto = repartirEntrada(os, l.monto, esComoDiferencia(como) ? como : "diferencia", null);
+    if (!("pedidos" in reparto)) return "error" in reparto ? reparto : { error: "La diferencia cambió. Actualiza la página." };
+    const { ajuste } = reparto;
+    // Lo que ya se sabía de cada pedido (su transacción, su comprobante) se conserva.
+    const pedidos = p.pedidos.map((x, i): PedidoCobrado => (p.pedidos!.length === 1 ? { ...reparto.pedidos[i], cobroId: x.cobroId, comprobanteId: x.comprobanteId } : x));
     const tiendas = [...new Set(p.pedidos.map((x) => x.tienda))];
-    const r: Resultado = { lineaId: l.id, estado: "conciliado", metodo: l.propia?.metodo ?? "a_mano", motivo: ajuste ? "Conciliada con un ajuste" : "Confirmada por la persona", avisos: l.propia?.avisos ?? [], tienda: tiendas.length === 1 ? tiendas[0] : null, cobros: p.cobros ?? [], comprobantes: p.comprobantes ?? [], pedidos: p.pedidos };
+    const r: Resultado = { lineaId: l.id, estado: "conciliado", metodo: l.propia?.metodo ?? "a_mano", motivo: ajuste ? "Conciliada con un ajuste" : "Confirmada por la persona", avisos: l.propia?.avisos ?? [], tienda: tiendas.length === 1 ? tiendas[0] : null, cobros: p.cobros ?? [], comprobantes: p.comprobantes ?? [], pedidos };
     if (!(await guardarConciliada(c.supabase, r, l.cuenta.clave, c.tiendas, c.quien, { ajuste, motivo: m }))) return { error: OTRA_PERSONA };
-    await auditar("ajustar_cobro", l.id, `${plata(l.monto)} del ${l.fecha}, ajuste ${plata(ajuste)}: ${m}`);
+    await ponerAlDia(c.supabase, c.tiendas, c.cuentas);
+    await auditar("ajustar_cobro", l.id, `${plata(l.monto)} del ${l.fecha}, ${reparto.detalle ? reparto.detalle.slice(2) : "confirmada"}: ${m}`);
     return { ok: true };
   } catch (e) {
     return falla(e, "No se pudo guardar el ajuste.");
@@ -414,7 +426,7 @@ export async function elegirDeudoraCobro(lineaId: string, tiendaId: string): Pro
 }
 
 /** Una transacción de Yappy o MiPOS sin pedido: la persona dice de cuál es, o de cuáles si el cliente pagó varios de una vez (30 dic 2026). */
-export async function asignarPedidosCobro(cobroId: string, pedidos: string, motivo: string, aceptaDiferencia: boolean): Promise<Falla | { diferencia: number } | { ok: true }> {
+export async function asignarPedidosCobro(cobroId: string, pedidos: string, motivo: string, como: ComoDiferencia | null): Promise<Falla | { diferencia: number } | { ok: true }> {
   const c = await entrar();
   if ("error" in c) return c;
   const m = motivoDe(motivo);
@@ -429,18 +441,73 @@ export async function asignarPedidosCobro(cobroId: string, pedidos: string, moti
     if ("error" in os) return os;
     const mezcla = mezclaDeTiendas(os.map((o) => o.tienda));
     if (mezcla) return { error: mezcla };
-    const diferencia = (centavos(x.monto) - os.reduce((t, o) => t + centavos(o.total), 0)) / 100;
-    if (diferencia && !aceptaDiferencia) return { diferencia };
+    const reparto = repartirEntrada(os, x.monto, esComoDiferencia(como) ? como : null, x.id);
+    if (!("pedidos" in reparto)) return reparto;
     // Un cobro que paga varios pedidos los paga completos: con otra suma, alguno no está pagado.
-    if (diferencia && os.length > 1) return { error: `Los pedidos suman ${plata(x.monto - diferencia)} y entró ${plata(x.monto)}. Con varios pedidos, la suma tiene que dar lo que entró.` };
-    // Cada pedido se acredita por lo suyo; con uno solo, por lo que entró.
-    const cobrados: PedidoCobrado[] = os.map((o) => ({ ordenId: o.id, numero: o.numero, tienda: o.tienda, esperado: o.total, cobrado: os.length === 1 ? x.monto : o.total, cobroId: x.id, comprobanteId: null }));
-    const quedo = await agregarPedidos(c.supabase, l.id, l.cuenta.clave, cobrados, c.tiendas, c.quien, m);
+    if (reparto.ajuste && os.length > 1) return { error: `Los pedidos suman ${plata(x.monto - reparto.ajuste)} y entró ${plata(x.monto)}. Con varios pedidos, la suma tiene que dar lo que entró.` };
+    const quedo = await agregarPedidos(c.supabase, l.id, l.cuenta.clave, reparto.pedidos, c.tiendas, c.quien, m);
     if (!quedo) return { error: "El depósito de esa transacción ya no está conciliado. Actualiza la página." };
-    await auditar("asignar_pedido_cobro", l.id, `${x.de} ${x.referencia} de ${plata(x.monto)} a ${os.map((o) => `#${o.numero}`).join(", ")}${diferencia ? `, diferencia ${plata(diferencia)}` : ""}: ${m}`);
+    await ponerAlDia(c.supabase, c.tiendas, c.cuentas);
+    await auditar("asignar_pedido_cobro", l.id, `${x.de} ${x.referencia} de ${plata(x.monto)} a ${os.map((o) => `#${o.numero}`).join(", ")}${reparto.detalle}: ${m}`);
     return { ok: true };
   } catch (e) {
     return falla(e, "No se pudo asignar el pedido.");
+  }
+}
+
+/** El pago de un pedido de estas tiendas. */
+async function pagoDe(c: Contexto, id: unknown) {
+  if (!UUID.test(String(id))) return null;
+  const { data, error } = await c.supabase.from("cob_pedidos").select("id, orden_id, linea_id, numero, esperado, cobrado, propina, propina_semana, parcial, ven_ordenes!orden_id(cierre_mes)").eq("id", String(id)).in("unidad_id", c.tiendas.map((t) => t.id)).maybeSingle();
+  if (error) throw new Error(error.message);
+  return data;
+}
+const NO_PAGO = "Ese pago ya no está. Actualiza la página.";
+
+/** Un pago ya conciliado por más de lo que vale el pedido: lo de más es la propina del repartidor, o deja de serlo (31 dic 2026, pedido de María José). */
+export async function marcarPropinaCobro(pagoId: string, esPropina: boolean): Promise<Falla | { ok: true }> {
+  const c = await entrar();
+  if ("error" in c) return c;
+  try {
+    const p = await pagoDe(c, pagoId);
+    if (!p) return { error: NO_PAGO };
+    const l = await lineaDe(c, p.linea_id);
+    if (!l) return { error: NO_ESTA };
+    const entro = (centavos(Number(p.cobrado)) + centavos(Number(p.propina))) / 100;
+    const otros = (await pagosPorPedido(c.supabase, [p.orden_id as string])).get(p.orden_id as string)!.suma - Number(p.cobrado);
+    const propina = esPropina ? separarPropina(entro, faltaDelPedido(Number(p.esperado), otros)).propina : 0;
+    if (esPropina && propina < MINIMO_PROPINA) return { error: "Ese pago no trae propina: lo de más es redondeo." };
+    if (propina === Number(p.propina)) return { ok: true };
+    // Lo que ya estaba en el pago semanal del repartidor sale de ahí primero.
+    if (p.propina_semana) await quitarPropina(c.supabase, p.id as string);
+    const { data: quedo, error } = await c.supabase.rpc("cob_marcar_propina", { p_pago: p.id, p_propina: propina });
+    if (error) throw new Error(error.message);
+    if (!quedo) return { error: NO_PAGO };
+    await ponerAlDia(c.supabase, c.tiendas, c.cuentas);
+    await auditar("propina_cobro", l.id, esPropina ? `#${p.numero}: ${plata(propina)} de los ${plata(entro)} que entraron son propina del repartidor` : `#${p.numero}: los ${plata(Number(p.propina))} de más ya no son propina`);
+    return { ok: true };
+  } catch (e) {
+    return falla(e, "No se pudo guardar la propina.");
+  }
+}
+
+/** Da por completo un pedido con «Pago incompleto»: el resto no va a entrar. */
+export async function cerrarPagoIncompleto(pagoId: string, motivo: string): Promise<Falla | { ok: true }> {
+  const c = await entrar();
+  if ("error" in c) return c;
+  const m = motivoDe(motivo);
+  if (!m) return { error: FALTA_MOTIVO };
+  try {
+    const p = await pagoDe(c, pagoId);
+    if (!p) return { error: NO_PAGO };
+    const falta = faltaDelPedido(Number(p.esperado), (await pagosPorPedido(c.supabase, [p.orden_id as string])).get(p.orden_id as string)!.suma);
+    const { data: quedo, error } = await c.supabase.rpc("cob_cerrar_incompleto", { p_orden: p.orden_id, p_motivo: m, p_nombre: c.quien.nombre });
+    if (error) throw new Error(error.message);
+    if (!quedo) return { error: "Ese pedido ya no tiene el pago incompleto. Actualiza la página." };
+    await auditar("cerrar_pago_incompleto_cobro", p.linea_id as string, `#${p.numero} se acepta con ${plata(falta)} menos: ${m}`);
+    return { ok: true };
+  } catch (e) {
+    return falla(e, "No se pudo guardar.");
   }
 }
 

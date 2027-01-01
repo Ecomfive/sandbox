@@ -45,7 +45,7 @@ export function TablaCobros({ filas, comprobantes, texto, alBuscar, vacio, puede
       return (
         <span className="flex flex-col items-start gap-0.5">
           {f.pedidos.map((p) => (
-            <span key={p.ordenId} className="whitespace-nowrap">
+            <span key={p.id} className="whitespace-nowrap">
               {f.estado === "sistema" ? (
                 enlace(f, `#${p.numero}`, `Pedido ${p.numero}: ver con qué se concilió`)
               ) : abrePedidos ? (

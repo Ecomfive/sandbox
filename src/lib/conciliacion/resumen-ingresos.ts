@@ -10,6 +10,10 @@ export interface PedidoResumen {
   tienda: string;
   metodo: Metodo | null;
   cobrado: number;
+  /** Lo que el cliente pagó de más para el repartidor: entra al banco, pero no es venta. */
+  propina?: number;
+  /** Un pedido puede tener varios pagos: se cuenta una vez. */
+  orden?: string;
 }
 export interface LineaResumen {
   estado: "conciliado" | "otro_ingreso";
@@ -46,9 +50,13 @@ export interface ResumenIngresos {
   /** Lo que entró al banco y ya se concilió, frente a lo que se repartió entre las tiendas. */
   conciliado: number;
   repartido: number;
+  /** Propinas de los repartidores que entraron con el pago del pedido. No son de ninguna tienda. */
+  propinas: number;
   /** Cobros de Yappy y MiPOS cuyo pedido todavía no se sabe, comisiones y ajustes. */
   sinRepartir: number;
 }
+
+const cuantos = (xs: readonly PedidoResumen[]) => new Set(xs.map((p, i) => p.orden ?? i)).size;
 
 export function resumirIngresos(tiendas: readonly string[], pedidos: readonly PedidoResumen[], lineas: readonly LineaResumen[], acreditados: readonly AcreditadoResumen[]): ResumenIngresos {
   const suma = <T>(xs: readonly T[], f: (x: T) => number) => r2(xs.reduce((t, x) => t + f(x), 0));
@@ -66,9 +74,9 @@ export function resumirIngresos(tiendas: readonly string[], pedidos: readonly Pe
       tienda,
       metodos: METODOS_RESUMEN.map((metodo) => {
         const con = suyos.filter((p) => (p.metodo ?? "a_mano") === metodo);
-        return { metodo, nombre: NOMBRE_METODO[metodo], monto: suma(con, (p) => p.cobrado), pedidos: con.length };
+        return { metodo, nombre: NOMBRE_METODO[metodo], monto: suma(con, (p) => p.cobrado), pedidos: cuantos(con) };
       }),
-      pedidos: suyos.length,
+      pedidos: cuantos(suyos),
       ventas,
       externas,
       otros,
@@ -81,5 +89,6 @@ export function resumirIngresos(tiendas: readonly string[], pedidos: readonly Pe
   });
   const conciliado = suma(lineas, (l) => l.monto);
   const repartido = suma(filas, (f) => f.banco);
-  return { tiendas: filas, conciliado, repartido, sinRepartir: r2(conciliado - repartido) };
+  const propinas = suma(pedidos, (p) => p.propina ?? 0);
+  return { tiendas: filas, conciliado, repartido, propinas, sinRepartir: r2(conciliado - repartido - propinas) };
 }

@@ -3,16 +3,19 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { aFila, COLUMNAS_DESPACHO, tableroConsolidado } from "@/lib/despacho/datos";
+import { propinaDeFila } from "@/lib/despacho/control-envios";
 import { sinDuplicados } from "@/lib/despacho/etiquetas";
 import { nombreRepartidor, tituloTienda } from "@/lib/despacho/panel-repartidor";
 import { sinPrueba } from "@/lib/despacho/practica";
+import { repasarPropinas } from "@/lib/despacho/propinas-banco";
 import { formaDePago } from "@/lib/monday/columnas";
 import { traerTodasLasFilas } from "@/lib/supabase/paginar";
-import { COBROS_DESDE, cruzar, cuentasDeCobros, tiendasDeCuenta, type CuentaCobros, type Cierre, type ClaveCuenta, type CobroInforme, type Comprobante, type Cruce, type Entrada, type EntregaEfectivo, type Lectura, type LineaBanco, type Metodo, type Pedido, type PedidoCobrado, type Resultado } from "./cobros-tiendas";
+import { centavos, COBROS_DESDE, cruzar, cuentasDeCobros, tiendasDeCuenta, type CuentaCobros, type Cierre, type ClaveCuenta, type CobroInforme, type Comprobante, type Cruce, type Entrada, type EntregaEfectivo, type Lectura, type LineaBanco, type Metodo, type Pedido, type PedidoCobrado, type Resultado } from "./cobros-tiendas";
+import { asentarComisionesMipos } from "./comision-mipos-servidor";
 import { sinRepetir, type CobroLeido } from "./leer-excel";
 import { resumirIngresos, type ResumenIngresos } from "./resumen-ingresos";
 
-export const SIN_MIGRACION_COBROS = "Falta correr la migración 1230 (cobros de tiendas) en Supabase.";
+export const SIN_MIGRACION_COBROS = "Falta correr en Supabase la última migración de Cobros de tiendas (1277).";
 /** Un pedido de hasta mes y medio antes todavía puede cobrarse en diciembre. */
 const PEDIDOS_DESDE = "2026-10-15";
 
@@ -182,7 +185,7 @@ export async function leerEfectivo(supabase: SupabaseClient, tiendas: readonly T
   const nombreDe = new Map((deliverys ?? []).flatMap((d) => ((d.couriers as string[] | null) ?? []).map((c) => [nombreRepartidor(c), String(d.nombre)] as const)));
   const suyas = sinDuplicados(sinPrueba(filas).map((f) => aFila(f, "ciudad")), consolidado).filter((f) => [null, "efectivo"].includes(formaDePago(f.formaPago)) && f.courier && tiendas.some((t) => t.nombre === tituloTienda(f.tienda)));
   const ids = suyas.map((f) => f.ordenId).filter((x): x is string => !!x);
-  const cobrados = new Set((await porTrozos<{ orden_id: string }>(ids, (t) => supabase.from("cob_pedidos").select("orden_id").in("orden_id", t).order("orden_id"))).map((x) => x.orden_id));
+  const cobrados = new Set((await porTrozos<{ orden_id: string }>(ids, (t) => supabase.from("cob_pedidos").select("orden_id").eq("parcial", false).in("orden_id", t).order("orden_id").order("id"))).map((x) => x.orden_id));
   return suyas
     .filter((f) => !f.ordenId || !cobrados.has(f.ordenId))
     .map((f) => ({
@@ -276,19 +279,48 @@ const aComprobante = (c: Fila): Comprobante => ({
   lectura: (c.lectura as Lectura | null) ?? null,
 });
 
+/** Lo que ya entró por cada pedido y si ya se cerró. Un pedido puede tener varios pagos (31 dic 2026). */
+export async function pagosPorPedido(supabase: SupabaseClient, ordenIds: readonly string[] | null = null): Promise<Map<string, { suma: number; cerrado: boolean; cobros: string[] }>> {
+  const filas = ordenIds
+    ? await porTrozos<Fila>(ordenIds, (t) => supabase.from("cob_pedidos").select("orden_id, cobro_id, cobrado, parcial").in("orden_id", t).order("orden_id").order("id"))
+    : await traerTodasLasFilas<Fila>((a, b) => supabase.from("cob_pedidos").select("orden_id, cobro_id, cobrado, parcial").order("orden_id").order("id").range(a, b));
+  const de = new Map<string, { suma: number; cerrado: boolean; cobros: string[] }>();
+  for (const f of filas) {
+    const p = de.get(String(f.orden_id)) ?? { suma: 0, cerrado: false, cobros: [] };
+    de.set(String(f.orden_id), { suma: (centavos(p.suma) + centavos(num(f.cobrado))) / 100, cerrado: p.cerrado || f.parcial !== true, cobros: f.cobro_id ? [...p.cobros, String(f.cobro_id)] : p.cobros });
+  }
+  return de;
+}
+/** Lo que le falta por entrar a un pedido de ese total. */
+export const faltaDelPedido = (total: number, suma: number) => Math.max(0, centavos(total) - centavos(suma)) / 100;
+
+/** Las propinas que los repartidores anotaron al entregar («$2 PROPINA»), por pedido. */
+async function propinasAnotadas(supabase: SupabaseClient): Promise<Map<string, number>> {
+  const filas = await traerTodasLasFilas<Fila>((a, b) =>
+    supabase.from("mon_despachos").select("item_id, orden_id, otras_ordenes, estado, turno, comentario").eq("clase", "ciudad").eq("estado", "ENTREGADO").is("archivado_en", null).gte("fecha_despacho", COBROS_DESDE).ilike("comentario", "%propin%").order("item_id").range(a, b),
+  );
+  const de = new Map<string, number>();
+  for (const f of filas) {
+    const propina = propinaDeFila({ estado: txt(f.estado), turno: txt(f.turno), comentario: txt(f.comentario) });
+    if (propina) for (const id of [f.orden_id, ...((f.otras_ordenes as string[] | null) ?? [])]) if (id) de.set(String(id), Math.max(de.get(String(id)) ?? 0, propina));
+  }
+  return de;
+}
+
 /** Todo lo que hace falta para cruzar lo que todavía no está conciliado. */
 async function leerEntrada(supabase: SupabaseClient, tiendas: readonly TiendaCobros[], cuentas: readonly CuentaCobros[]): Promise<Entrada> {
   const claveDe = new Map(cuentas.map((c) => [c.id, c.clave]));
   const nombreDe = new Map(tiendas.map((t) => [t.id, t.nombre]));
-  const [lineas, hechas, cobros, comprobantes, cierres, ordenes, cobrados, aMano] = await Promise.all([
+  const [lineas, hechas, cobros, comprobantes, cierres, ordenes, pagos, aMano, propinas] = await Promise.all([
     traerTodasLasFilas<Fila>((a, b) => supabase.from("conc_lineas").select(COLUMNAS_LINEA).in("cuenta_id", cuentas.map((c) => c.id)).gte("fecha", COBROS_DESDE).gt("monto", 0).neq("estado", "ignorada").order("fecha").order("id").range(a, b)),
     traerTodasLasFilas<Fila>((a, b) => supabase.from("cob_lineas").select("linea_id, estado, no_cruzar").order("linea_id").range(a, b)),
     traerTodasLasFilas<Fila>((a, b) => supabase.from("conc_fuentes_cobro").select(COLUMNAS_COBRO).or(`fecha.gte.2026-11-26,informe_fecha.gte.${COBROS_DESDE}`).eq("anulada", false).order("id").range(a, b)),
     traerTodasLasFilas<Fila>((a, b) => supabase.from("cob_comprobantes").select("id, origen, orden_id, cierre_id, lote, tienda, esperado, estado, error, lectura").is("linea_id", null).eq("estado", "leido").order("id").range(a, b)),
     leerCierres(supabase, tiendas),
     traerTodasLasFilas<Fila>((a, b) => supabase.from("ven_ordenes").select("id, numero, total, unidad_id, estado_entrega").in("unidad_id", tiendas.map((t) => t.id)).gte("fecha", PEDIDOS_DESDE).order("id").range(a, b)),
-    traerTodasLasFilas<{ orden_id: string; cobro_id: string | null }>((a, b) => supabase.from("cob_pedidos").select("orden_id, cobro_id").order("orden_id").range(a, b)),
+    pagosPorPedido(supabase),
     noCruzar(supabase),
+    propinasAnotadas(supabase),
   ]);
   const estadoDe = new Map(hechas.map((h) => [String(h.linea_id), h]));
   // Lo que Conciliación bancaria ya cerró por su lado (un movimiento del libro, un retiro) no se toca; solo lo que había cruzado sola contra cobros.
@@ -301,8 +333,7 @@ async function leerEntrada(supabase: SupabaseClient, tiendas: readonly TiendaCob
       return h ? h.estado === "por_revisar" && !h.no_cruzar : l.estado !== "conciliada" || rehacer.has(String(l.id));
     })
     .map((l) => ({ id: String(l.id), cuenta: claveDe.get(String(l.cuenta_id))!, fecha: String(l.fecha).slice(0, 10), monto: num(l.monto), descripcion: String(l.descripcion ?? ""), referencia: txt(l.referencia) }));
-  const conPedido = new Set(cobrados.map((c) => c.cobro_id).filter(Boolean));
-  const yaCobrados = new Set(cobrados.map((c) => c.orden_id));
+  const conPedido = new Set([...pagos.values()].flatMap((p) => p.cobros));
   const sinPedido = new Map<string, CobroInforme[]>();
   for (const c of cobros) {
     const l = txt(c.linea_id);
@@ -314,7 +345,12 @@ async function leerEntrada(supabase: SupabaseClient, tiendas: readonly TiendaCob
     cobros: cobros.filter((c) => !c.linea_id && (c.fuente !== "servientrega" || c.informe_fecha)).map(aCobro),
     comprobantes: comprobantes.map(aComprobante),
     cierres: cierres.map((c) => c.cierre),
-    pedidos: ordenes.map((o): Pedido => ({ id: String(o.id), numero: sinAlmohadilla(o.numero), tienda: nombreDe.get(String(o.unidad_id))!, total: num(o.total), estado: txt(o.estado_entrega), cobrado: yaCobrados.has(String(o.id)) })),
+    pedidos: ordenes.map((o): Pedido => {
+      const id = String(o.id);
+      const pago = pagos.get(id);
+      const total = num(o.total);
+      return { id, numero: sinAlmohadilla(o.numero), tienda: nombreDe.get(String(o.unidad_id))!, total, estado: txt(o.estado_entrega), cobrado: pago?.cerrado === true, ...(pago ? { falta: faltaDelPedido(total, pago.suma) } : {}), ...(propinas.has(id) ? { propina: propinas.get(id)! } : {}) };
+    }),
     sinPedido: [...sinPedido].map(([lineaId, cs]) => ({ lineaId, cobros: cs })),
     aMano,
   };
@@ -344,7 +380,24 @@ export async function cruzarCobros(supabase: SupabaseClient, tiendas: readonly T
   const cuentaDeAntes = new Map(deAntes.map((l) => [l.id, cuentaPorId.get(l.cuenta_id)!]));
   for (const a of r.agregados) await siSigueLibre(agregarPedidos(supabase, a.lineaId, cuentaDeAntes.get(a.lineaId)!, a.pedidos, tiendas, SISTEMA, null));
   for (const t of trozos(r.sueltos, 500)) await rpc(supabase, "cob_anotar_sueltos", { p_sueltos: t.map((s) => ({ cobro_id: s.cobroId, motivo: s.motivo })) });
+  await ponerAlDia(supabase, tiendas, cuentas);
   return { conciliadas, porRevisar, sinPedido: r.sueltos.length };
+}
+
+/**
+ * Lo que sale de lo conciliado: las propinas van al pago semanal de su repartidor y la comisión de MiPOS, al Libro en la tienda de su
+ * depósito. Si algo falla, se intenta en el próximo cruce: lo conciliado no se pierde.
+ */
+export async function ponerAlDia(supabase: SupabaseClient, tiendas: readonly TiendaCobros[], cuentas: readonly CuentaCobros[]): Promise<void> {
+  const sinRomper = async (que: string, hacer: () => Promise<unknown>) => {
+    try {
+      await hacer();
+    } catch (e) {
+      console.error(`[cobros-tiendas] ${que}`, e instanceof Error ? e.message : e);
+    }
+  };
+  await sinRomper("propinas", () => repasarPropinas(supabase, new Map(tiendas.map((t) => [t.id, t.nombre]))));
+  await sinRomper("comisión de MiPOS", () => asentarComisionesMipos(supabase, cuentas.filter((c) => c.clave === "mipos").map((c) => c.id), COBROS_DESDE));
 }
 
 /** El pedido, la transacción o el comprobante ya es de otra línea: la base no guardó nada. */
@@ -371,7 +424,7 @@ function duenas(cuenta: ClaveCuenta, tiendas: readonly TiendaCobros[]): { propia
 }
 function filasDePedidos(pedidos: readonly PedidoCobrado[], tiendas: readonly TiendaCobros[]) {
   const unidadDe = new Map(tiendas.map((t) => [t.nombre, t.id]));
-  return pedidos.map((p) => ({ orden_id: p.ordenId, cobro_id: p.cobroId, comprobante_id: p.comprobanteId, numero: p.numero, unidad_id: unidadDe.get(p.tienda)!, esperado: p.esperado, cobrado: p.cobrado }));
+  return pedidos.map((p) => ({ orden_id: p.ordenId, cobro_id: p.cobroId, comprobante_id: p.comprobanteId, numero: p.numero, unidad_id: unidadDe.get(p.tienda)!, esperado: p.esperado, cobrado: p.cobrado, propina: p.propina ?? 0, parcial: p.parcial === true }));
 }
 
 /** Suma pedidos a una línea ya conciliada, con la deuda entre tiendas. false: la línea ya no está conciliada. */
@@ -454,6 +507,8 @@ export interface LineaVista {
   informe: string | null;
 }
 export interface PedidoVista {
+  /** El pago: un pedido puede tener varios. */
+  id: string;
   ordenId: string;
   numero: string;
   tienda: string;
@@ -461,6 +516,15 @@ export interface PedidoVista {
   mes: string;
   esperado: number;
   cobrado: number;
+  /** Lo que pagó de más para el repartidor: no es venta. */
+  propina: number;
+  /** A quién y en qué semana se le paga. Sin nadie, todavía no se sabe quién lo entregó. */
+  propinaPara: string | null;
+  propinaSemana: string | null;
+  /** «Pago incompleto»: todavía le falta dinero. */
+  parcial: boolean;
+  /** Lo que falta para completar la venta, con todos sus pagos. */
+  falta: number;
   acreditado: boolean;
   error: string | null;
   pagado: boolean;
@@ -514,7 +578,7 @@ export async function cargarCobros(supabase: SupabaseClient, tiendas: readonly T
   const desde = `${mes}-01`;
   const hasta = siguienteMes(mes);
   const nombreDe = new Map(tiendas.map((t) => [t.id, t.nombre]));
-  const { error } = await supabase.from("cob_lineas").select("linea_id").limit(1);
+  const { error } = await supabase.from("cob_pedidos").select("propina_semana").limit(1);
   if (error) return { faltaMigracion: true };
   const [lineas, cobros, leidos] = await Promise.all([
     traerTodasLasFilas<Fila>((a, b) => supabase.from("conc_lineas").select(COLUMNAS_LINEA).in("cuenta_id", cuentas.map((c) => c.id)).gte("fecha", desde).lt("fecha", hasta).gt("monto", 0).neq("estado", "ignorada").order("fecha", { ascending: false }).order("id").range(a, b)),
@@ -526,9 +590,13 @@ export async function cargarCobros(supabase: SupabaseClient, tiendas: readonly T
   const deFuera = [...new Set(cobros.filter((c) => c.linea_id && c.fuente !== "servientrega").map((c) => String(c.linea_id)))].filter((id) => !ids.includes(id));
   const [hechas, pedidos, informes] = await Promise.all([
     porTrozos<Fila>(ids, (t) => supabase.from("cob_lineas").select("*").in("linea_id", t).order("linea_id")),
-    porTrozos<Fila>([...ids, ...deFuera], (t) => supabase.from("cob_pedidos").select("orden_id, linea_id, cobro_id, comprobante_id, numero, unidad_id, esperado, cobrado, motivo, por_nombre, acreditado_en, acreditado_error, pagado_en, ven_ordenes!orden_id(fecha, estado_pago)").in("linea_id", t).order("orden_id")),
+    porTrozos<Fila>([...ids, ...deFuera], (t) => supabase.from("cob_pedidos").select("id, orden_id, linea_id, cobro_id, comprobante_id, numero, unidad_id, esperado, cobrado, propina, propina_para, propina_semana, parcial, motivo, por_nombre, acreditado_en, acreditado_error, pagado_en, ven_ordenes!orden_id(fecha, estado_pago)").in("linea_id", t).order("orden_id").order("id")),
     porTrozos<{ linea_id: string; informe_fecha: string | null }>(ids, (t) => supabase.from("conc_fuentes_cobro").select("linea_id, informe_fecha").eq("fuente", "servientrega").in("linea_id", t).order("id")),
   ]);
+  // Lo que falta sale de todos los pagos del pedido, también los de otro mes.
+  const propuestosDe = (h: Fila | undefined) => ((h?.propuesta as { pedidos?: PedidoCobrado[] } | null)?.pedidos ?? []).map((p) => p.ordenId);
+  const cortos = [...new Set([...pedidos.filter((p) => num(p.cobrado) < num(p.esperado)).map((p) => String(p.orden_id)), ...hechas.flatMap(propuestosDe)])];
+  const pagos = await pagosPorPedido(supabase, cortos);
   const informeDe = new Map(informes.map((x) => [x.linea_id, x.informe_fecha?.slice(0, 10) ?? null]));
   const hechaDe = new Map(hechas.map((h) => [String(h.linea_id), h]));
   const pedidosDe = new Map<string, Fila[]>();
@@ -539,7 +607,7 @@ export async function cargarCobros(supabase: SupabaseClient, tiendas: readonly T
   for (const c of leidos) if (c.linea_id) comprobantesDe.set(String(c.linea_id), [...(comprobantesDe.get(String(c.linea_id)) ?? []), String(c.id)]);
   const laOrden = (p: Fila) => (Array.isArray(p.ven_ordenes) ? p.ven_ordenes[0] : p.ven_ordenes) as { fecha: string; estado_pago: string | null } | null;
   const mesDe = (p: Fila) => String(laOrden(p)?.fecha ?? desde).slice(0, 7);
-  const aPedido = (p: Fila): PedidoVista => ({ ordenId: String(p.orden_id), numero: String(p.numero), tienda: nombreDe.get(String(p.unidad_id)) ?? "", unidadId: String(p.unidad_id), mes: mesDe(p), esperado: num(p.esperado), cobrado: num(p.cobrado), acreditado: !!p.acreditado_en, error: txt(p.acreditado_error), pagado: !!p.pagado_en || /^paid$/i.test(laOrden(p)?.estado_pago ?? ""), propuesto: false, por: txt(p.por_nombre), motivo: txt(p.motivo), comprobanteId: txt(p.comprobante_id) });
+  const aPedido = (p: Fila): PedidoVista => ({ id: String(p.id), propina: num(p.propina), propinaPara: txt(p.propina_para), propinaSemana: txt(p.propina_semana)?.slice(0, 10) ?? null, parcial: p.parcial === true, falta: pagos.has(String(p.orden_id)) ? faltaDelPedido(num(p.esperado), pagos.get(String(p.orden_id))!.suma) : 0, ordenId: String(p.orden_id), numero: String(p.numero), tienda: nombreDe.get(String(p.unidad_id)) ?? "", unidadId: String(p.unidad_id), mes: mesDe(p), esperado: num(p.esperado), cobrado: num(p.cobrado), acreditado: !!p.acreditado_en, error: txt(p.acreditado_error), pagado: !!p.pagado_en || /^paid$/i.test(laOrden(p)?.estado_pago ?? ""), propuesto: false, por: txt(p.por_nombre), motivo: txt(p.motivo), comprobanteId: txt(p.comprobante_id) });
   const usados = new Set<string>();
   const vista = lineas.map((l): LineaVista => {
     const id = String(l.id);
@@ -548,7 +616,7 @@ export async function cargarCobros(supabase: SupabaseClient, tiendas: readonly T
     const comprobantes = [...new Set([...(comprobantesDe.get(id) ?? []), ...(propuesta?.comprobantes ?? [])])];
     for (const c of comprobantes) usados.add(c);
     const propios = (pedidosDe.get(id) ?? []).map(aPedido);
-    const propuestos = propios.length ? [] : (propuesta?.pedidos ?? []).map((p): PedidoVista => ({ ordenId: p.ordenId, numero: p.numero, tienda: p.tienda, unidadId: tiendas.find((t) => t.nombre === p.tienda)?.id ?? "", mes, esperado: p.esperado, cobrado: p.cobrado, acreditado: false, error: null, pagado: false, propuesto: true, por: null, motivo: null, comprobanteId: p.comprobanteId }));
+    const propuestos = propios.length ? [] : (propuesta?.pedidos ?? []).map((p): PedidoVista => ({ id: `${p.ordenId}:${p.cobroId ?? ""}`, propina: p.propina ?? 0, propinaPara: null, propinaSemana: null, parcial: p.parcial === true, falta: pagos.has(p.ordenId) ? faltaDelPedido(p.esperado, pagos.get(p.ordenId)!.suma) : p.esperado, ordenId: p.ordenId, numero: p.numero, tienda: p.tienda, unidadId: tiendas.find((t) => t.nombre === p.tienda)?.id ?? "", mes, esperado: p.esperado, cobrado: p.cobrado, acreditado: false, error: null, pagado: false, propuesto: true, por: null, motivo: null, comprobanteId: p.comprobanteId }));
     return {
       id,
       cuentaId: String(l.cuenta_id),
@@ -603,7 +671,7 @@ export async function cargarCobros(supabase: SupabaseClient, tiendas: readonly T
 export async function cargarResumenIngresos(supabase: SupabaseClient, tiendas: readonly TiendaCobros[], cuentas: readonly CuentaCobros[], mes: string): Promise<ResumenIngresos | { faltaMigracion: true }> {
   const desde = `${mes}-01`;
   const hasta = siguienteMes(mes);
-  const { error } = await supabase.from("cob_lineas").select("linea_id").limit(1);
+  const { error } = await supabase.from("cob_pedidos").select("propina_semana").limit(1);
   if (error) return { faltaMigracion: true };
   const nombreDe = new Map(tiendas.map((t) => [t.id, t.nombre]));
   const [lineas, acreditadas] = await Promise.all([
@@ -613,13 +681,13 @@ export async function cargarResumenIngresos(supabase: SupabaseClient, tiendas: r
   const ids = lineas.map((l) => String(l.id));
   const [hechas, pedidos] = await Promise.all([
     porTrozos<Fila>(ids, (t) => supabase.from("cob_lineas").select("linea_id, estado, metodo, tienda, tipo_ingreso").in("linea_id", t).in("estado", ["conciliado", "otro_ingreso"]).order("linea_id")),
-    porTrozos<Fila>(ids, (t) => supabase.from("cob_pedidos").select("linea_id, unidad_id, cobrado").in("linea_id", t).order("orden_id")),
+    porTrozos<Fila>(ids, (t) => supabase.from("cob_pedidos").select("orden_id, linea_id, unidad_id, cobrado, propina").in("linea_id", t).order("orden_id").order("id")),
   ]);
   const montoDe = new Map(lineas.map((l) => [String(l.id), num(l.monto)]));
   const metodoDe = new Map(hechas.map((h) => [String(h.linea_id), h.metodo as Metodo | null]));
   return resumirIngresos(
     tiendas.map((t) => t.nombre),
-    pedidos.map((p) => ({ tienda: nombreDe.get(String(p.unidad_id)) ?? "", metodo: metodoDe.get(String(p.linea_id)) ?? null, cobrado: num(p.cobrado) })),
+    pedidos.map((p) => ({ tienda: nombreDe.get(String(p.unidad_id)) ?? "", metodo: metodoDe.get(String(p.linea_id)) ?? null, cobrado: num(p.cobrado), propina: num(p.propina), orden: String(p.orden_id) })),
     hechas.map((h) => ({ estado: h.estado as "conciliado" | "otro_ingreso", monto: montoDe.get(String(h.linea_id)) ?? 0, tienda: txt(h.tienda), tipoIngreso: txt(h.tipo_ingreso) })),
     acreditadas.map((o) => ({ tienda: nombreDe.get(String(o.unidad_id)) ?? "", total: num(o.total), entregado: o.estado_entrega === "entregada" })),
   );

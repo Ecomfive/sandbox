@@ -116,6 +116,8 @@ export interface Ajuste {
   motivo: string;
   /** La tienda que lo paga, «OFERFY» (31 dic 2026, pedido de María José): suma dentro de ella. Los de antes no la tienen y salen aparte. */
   tienda?: string;
+  /** De dónde salió, si la puso el sistema: el pago del banco con esa propina (31 dic 2026). Con ella se quita si se desconcilia. */
+  clave?: string;
 }
 
 /** Lo que suma o resta de más una tienda: ya va dentro de `porTienda` (o de ClickSi). */
@@ -519,7 +521,12 @@ export function leerAjuste(tipo: unknown, monto: unknown, motivo: unknown, tiend
 export function ajustesGuardados(v: unknown): Ajuste[] {
   if (!Array.isArray(v)) return [];
   return v
-    .map((a) => (a && typeof a === "object" ? leerAjuste((a as Ajuste).tipo ?? "ajuste", (a as Ajuste).monto, (a as Ajuste).motivo, (a as Ajuste).tienda) : null))
+    .map((a) => {
+      if (!a || typeof a !== "object") return null;
+      const x = a as Ajuste;
+      const leido = leerAjuste(x.tipo ?? "ajuste", x.monto, x.motivo, x.tienda);
+      return leido && typeof x.clave === "string" ? { ...leido, clave: x.clave.slice(0, 80) } : leido;
+    })
     .filter((a): a is Ajuste => a !== null);
 }
 

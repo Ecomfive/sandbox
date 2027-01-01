@@ -77,7 +77,8 @@ export function PedidosPorTienda({ lineaId, grupos, tiendas, separaTiendas, revi
                   <span className="break-words">{p.cliente ?? "Sin nombre"}</span>
                 </span>
                 <span className="flex shrink-0 flex-col items-end gap-1">
-                  <span className="tabular-nums">{plata(p.total)}</span>
+                  <span className="tabular-nums">{plata(p.falta)}</span>
+                  {p.falta !== p.total && <span className="text-xs text-muted-foreground">Le falta, de {plata(p.total)}</span>}
                   <Badge tone={p.estado === "Entregado" ? "success" : "warning"}>{p.estado}</Badge>
                 </span>
               </li>

@@ -25,7 +25,7 @@ import { MODULO_ACREDITAR, MODULO_REPORTERIA, permisosRep } from "@/lib/reporter
 import { cambiosAMano, cargarMes, observacionesDe, sinCambiosDeCosto, SIN_MIGRACION, type CambioRep } from "@/lib/reporteria/datos";
 import { CAMPOS_DE_COSTO, comoTexto, editableDeFicha, motivoValido, nombreDeCampo } from "@/lib/reporteria/editables";
 import { DESDE, esMesImportado, marcaDeCierre, mesesDeReporteria, mesesHasta, tiendasDeReporteria } from "@/lib/reporteria/periodo";
-import { validarFilaPrefactura } from "@/lib/reporteria/prefactura";
+import { guiasRepetidas, validarFilaPrefactura, type GuiaRepetida } from "@/lib/reporteria/prefactura";
 import type { ObservacionRep } from "@/lib/reporteria/tipos";
 import { createServiceClient } from "@/lib/supabase/server";
 import { pagoConfirmado, type PagoDePedido } from "@/lib/tienda/pago-anticipado";
@@ -303,7 +303,7 @@ export async function cerrarMesRep(unidadId: string, mes: string): Promise<{ err
 }
 
 /** Un lote de la prefactura de Servientrega leída en el navegador. La misma fila no entra dos veces. */
-export async function guardarPrefacturaRep(cargaId: string | null, archivo: unknown, filas: unknown[]): Promise<{ error: string } | { cargaId: string; nuevas: number }> {
+export async function guardarPrefacturaRep(cargaId: string | null, archivo: unknown, filas: unknown[]): Promise<{ error: string } | { cargaId: string; nuevas: number; repetidas: number }> {
   const usuario = await getUsuarioActual();
   if (!usuario || !permisosRep(usuario).editar) return { error: SIN_PERMISO };
   // El archivo trae las tres tiendas: lo sube quien las ve todas.
@@ -320,6 +320,8 @@ export async function guardarPrefacturaRep(cargaId: string | null, archivo: unkn
   }
   const { data: carga } = await supabase.from("rep_cargas").select("filas, nuevas, total").eq("id", id).eq("tipo", "prefactura").maybeSingle();
   if (!carga) return { error: "No se encontró la carga." };
+  // Antes de guardar: qué guías de este archivo ya estaban cobradas en otro. Una fila idéntica no entra dos veces, así que después no se vería.
+  const repetidas = guiasRepetidas(buenas, await cobradasEnOtra(supabase, buenas.map((f) => f.guia), id), limpio(archivo, 200) || "Prefactura");
   const { data, error } = await supabase
     .from("rep_prefactura")
     .upsert(
@@ -333,8 +335,26 @@ export async function guardarPrefacturaRep(cargaId: string | null, archivo: unkn
     .from("rep_cargas")
     .update({ filas: Number(carga.filas) + buenas.length, nuevas: Number(carga.nuevas) + nuevas, total: Math.round((Number(carga.total) + buenas.reduce((a, f) => a + f.valor, 0)) * 100) / 100 })
     .eq("id", id);
+  if (repetidas.length) {
+    // Sin la migración 1277 la carga queda igual y solo falta la lista.
+    const { data: hay } = await supabase.from("rep_cargas").select("repetidas").eq("id", id).maybeSingle();
+    if (hay) await supabase.from("rep_cargas").update({ repetidas: [...((hay.repetidas ?? []) as GuiaRepetida[]), ...repetidas] }).eq("id", id);
+  }
   revalidatePath("/tienda-reporteria", "layout");
-  return { cargaId: id, nuevas };
+  return { cargaId: id, nuevas, repetidas: repetidas.length };
+}
+
+async function cobradasEnOtra(supabase: SupabaseClient, guias: string[], cargaId: string) {
+  const salida: { guia: string; valor: number; huella: string; archivo: string }[] = [];
+  const unicas = [...new Set(guias)];
+  for (let i = 0; i < unicas.length; i += 150) {
+    const { data } = await supabase.from("rep_prefactura").select("guia, valor, huella, carga_id, rep_cargas(archivo)").in("guia", unicas.slice(i, i + 150)).or(`carga_id.is.null,carga_id.neq.${cargaId}`);
+    for (const f of data ?? []) {
+      const c = f.rep_cargas as unknown as { archivo: string } | { archivo: string }[] | null;
+      salida.push({ guia: String(f.guia), valor: Number(f.valor), huella: String(f.huella), archivo: (Array.isArray(c) ? c[0] : c)?.archivo ?? "Otra prefactura" });
+    }
+  }
+  return salida;
 }
 
 /** El informe de pagos de Servientrega: los mismos cobros que usa Cobros de tiendas, con su informe para unirlos con el banco. Lo sube también quien concilia (30 dic 2026). */

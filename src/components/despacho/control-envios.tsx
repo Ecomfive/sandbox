@@ -460,7 +460,7 @@ function Detalle(p: { f: FilaControl; filas: FilaControl[]; tiendas: string[]; o
               {f.ajustesLista.map((a, i) => (
                 <li key={`${i}-${a.motivo}`} className="flex items-center justify-between gap-2 rounded-md bg-muted/50 px-2 py-1">
                   <span>
-                    {a.tipo === "propina" ? "Propina" : a.motivo} · {a.tienda ? nombreTienda(a.tienda) : <span className="font-semibold text-warning">sin tienda</span>} · <b>{plata(a.monto)}</b>
+                    {a.tipo === "propina" ? (a.motivo === "Propina" ? "Propina" : `Propina ${a.motivo}`) : a.motivo} · {a.tienda ? nombreTienda(a.tienda) : <span className="font-semibold text-warning">sin tienda</span>} · <b>{plata(a.monto)}</b>
                   </span>
                   {editable && (
                     <button

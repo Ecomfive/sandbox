@@ -28,14 +28,16 @@ async function subirPrefactura(f: File, avance: Avance): Promise<string | { erro
   if (!l) return { error: "No encontré las columnas de guía y valor. ¿Es la prefactura de Servientrega?" };
   let carga: string | null = null;
   let nuevas = 0;
+  let repetidas = 0;
   for (let i = 0; i < l.filas.length; i += LOTE) {
-    const r: { error: string } | { cargaId: string; nuevas: number } = await guardarPrefacturaRep(carga, f.name, l.filas.slice(i, i + LOTE)).catch(() => CORTADA);
+    const r: { error: string } | { cargaId: string; nuevas: number; repetidas: number } = await guardarPrefacturaRep(carga, f.name, l.filas.slice(i, i + LOTE)).catch(() => CORTADA);
     if ("error" in r) return r;
     carga = r.cargaId;
     nuevas += r.nuevas;
+    repetidas += r.repetidas;
     avance(Math.min(i + LOTE, l.filas.length), l.filas.length);
   }
-  return `${l.filas.length} cobros leídos, ${nuevas} nuevos${l.descartadas ? `, ${l.descartadas} filas sin guía o valor` : ""}.`;
+  return `${l.filas.length} cobros leídos, ${nuevas} nuevos${l.descartadas ? `, ${l.descartadas} filas sin guía o valor` : ""}.${repetidas ? ` ${repetidas} ${repetidas === 1 ? "guía ya venía cobrada" : "guías ya venían cobradas"} en otra prefactura: están en Envíos.` : ""}`;
 }
 
 /** Cada hoja con su informe (número y fecha): sin eso, el pago no se une con el depósito de RED VERDE PANAMA en Cobros de tiendas. */

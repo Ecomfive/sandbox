@@ -1,16 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { useState, type FormEvent, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
 import { usePuedeAbrir } from "@/components/modulos-contexto";
 import { Badge, type Tone } from "@/components/ui/badge";
-import { anilloFoco } from "@/components/ui/field";
+import { anilloFoco, fieldClass, labelClass } from "@/components/ui/field";
 import { useToast } from "@/components/ui/toast";
 import { VisorImagen } from "@/components/ui/visor-imagen";
-import { plata } from "@/lib/conciliacion/cobros-tiendas";
-import { ESTADO_FILA, type EstadoFila } from "@/lib/conciliacion/cobros-vista";
+import { centavos, MINIMO_PROPINA, plata } from "@/lib/conciliacion/cobros-tiendas";
+import { ESTADO_FILA, type ComoDiferencia, type EstadoFila } from "@/lib/conciliacion/cobros-vista";
 import type { PedidoVista } from "@/lib/conciliacion/cobros-tiendas-datos";
-import { verComprobanteCobro } from "./actions";
+import { cerrarPagoIncompleto, marcarPropinaCobro, verComprobanteCobro } from "./actions";
 
 const TONO_FILA: Record<EstadoFila, Tone> = { por_revisar: "warning", sistema: "success", manual: "azul" };
 export const EstadoDeFila = ({ estado }: { estado: EstadoFila }) => <Badge tone={TONO_FILA[estado]}>{ESTADO_FILA[estado]}</Badge>;
@@ -98,8 +100,94 @@ export const dato = (etiqueta: string, valor: ReactNode) =>
     </div>
   ) : null;
 
-/** Los pedidos de una línea o de una transacción: lo esperado, lo cobrado y la diferencia. */
-export function TablaPedidos({ pedidos, titulo }: { pedidos: PedidoVista[]; titulo: string }) {
+const OPCIONES: Record<ComoDiferencia, [string, string]> = {
+  propina: ["Es propina para el repartidor", "No cuenta como venta. Se le paga en su semana."],
+  parcial: ["Es un pago del pedido: falta el resto", "Queda «Pago incompleto» hasta que entre lo que falta."],
+  diferencia: ["Es otra diferencia", "Se acepta y el pedido queda completo. Explícala en la observación."],
+};
+/** Qué es lo que entró de más o de menos en un pedido (31 dic 2026, pedido de María José). */
+export function ElegirDiferencia({ opciones, valor, alElegir }: { opciones: ComoDiferencia[]; valor: ComoDiferencia | null; alElegir: (c: ComoDiferencia) => void }) {
+  return (
+    <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+      <legend className={`mb-1 p-0 ${labelClass}`}>Qué es la diferencia</legend>
+      {opciones.map((o) => (
+        <label key={o} className={`flex min-h-11 cursor-pointer items-start gap-2 rounded-md border px-3 py-2 text-sm ${valor === o ? "border-foreground bg-muted" : "border-border-control bg-card"}`}>
+          <input type="radio" name="como" value={o} required checked={valor === o} onChange={() => alElegir(o)} className="mt-1" />
+          <span className="flex flex-col">
+            <span className="font-medium">{OPCIONES[o][0]}</span>
+            <span className="text-muted-foreground">{OPCIONES[o][1]}</span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+const estadoDePago = (p: PedidoVista) => (p.propuesto ? "" : p.error ? `Sin acreditar: ${p.error}` : p.parcial ? `Pago incompleto: faltan ${plata(p.falta)}` : p.pagado ? "Acreditado y pagado" : p.acreditado ? "Acreditado" : "Falta acreditarlo en Shopify");
+const semana = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+
+/** La propina de un pago y, para quien concilia, marcarla, quitarla o aceptar un pago incompleto. */
+function AccionesDePago({ p }: { p: PedidoVista }) {
+  const [pidiendo, setPidiendo] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  const { mostrarToast } = useToast();
+  const router = useRouter();
+  async function mandar(accion: Promise<{ error: string } | { ok: true }>, hecho: string) {
+    setEnviando(true);
+    setError(null);
+    const r = await accion.catch(() => ({ error: "Se cortó la conexión. Vuelve a intentarlo." }));
+    setEnviando(false);
+    if ("error" in r) return setError(r.error);
+    setPidiendo(false);
+    mostrarToast(hecho, "success");
+    router.refresh();
+  }
+  function aceptar(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    void mandar(cerrarPagoIncompleto(p.id, String(new FormData(e.currentTarget).get("motivo") ?? "")), `#${p.numero} quedó completo.`);
+  }
+  const deMas = centavos(p.cobrado) - centavos(p.esperado) >= centavos(MINIMO_PROPINA);
+  if (!deMas && !p.propina && !p.parcial) return null;
+  return (
+    <div className="mt-1.5 flex flex-col items-start gap-2">
+      {deMas && !p.propina && (
+        <button type="button" disabled={enviando} onClick={() => mandar(marcarPropinaCobro(p.id, true), "Quedó como propina: no cuenta como venta.")} className={claseBoton}>
+          Lo de más es propina
+        </button>
+      )}
+      {p.propina > 0 && (
+        <button type="button" disabled={enviando} onClick={() => mandar(marcarPropinaCobro(p.id, false), "Ya no es propina.")} className={claseBoton}>
+          No es propina
+        </button>
+      )}
+      {p.parcial && !pidiendo && (
+        <button type="button" onClick={() => setPidiendo(true)} className={claseBoton}>
+          El resto no va a entrar
+        </button>
+      )}
+      {pidiendo && (
+        <form onSubmit={aceptar} className="flex w-full flex-col gap-2">
+          <label className="flex flex-col gap-1">
+            <span className={labelClass}>Por qué se acepta con {plata(p.falta)} menos</span>
+            <textarea name="motivo" required maxLength={300} rows={2} className={fieldClass} />
+          </label>
+          <span className="flex justify-end gap-2">
+            <button type="button" onClick={() => setPidiendo(false)} disabled={enviando} className={`min-h-10 rounded-md px-3 text-sm text-muted-foreground hover:text-foreground ${anilloFoco}`}>
+              Cancelar
+            </button>
+            <Button type="submit" disabled={enviando}>{enviando ? "Guardando…" : "Aceptar"}</Button>
+          </span>
+        </form>
+      )}
+      {error && <p role="alert" className="m-0 text-sm text-destructive">{error}</p>}
+    </div>
+  );
+}
+
+/** Los pagos de una línea o de una transacción: lo que vale el pedido, lo que entró y la diferencia. La propina va aparte: no es venta. */
+export function TablaPedidos({ pedidos, titulo, puedeEscribir = false }: { pedidos: PedidoVista[]; titulo: string; puedeEscribir?: boolean }) {
+  const propina = pedidos.reduce((t, p) => t + p.propina, 0);
   const esperado = pedidos.reduce((t, p) => t + p.esperado, 0);
   const cobrado = pedidos.reduce((t, p) => t + p.cobrado, 0);
   return (
@@ -116,11 +204,17 @@ export function TablaPedidos({ pedidos, titulo }: { pedidos: PedidoVista[]; titu
           </thead>
           <tbody>
             {pedidos.map((p) => (
-              <tr key={p.ordenId} className="border-t border-border/60 align-top">
+              <tr key={p.id} className="border-t border-border/60 align-top">
                 <td className="py-2 pr-2">
                   <span className="font-medium">#{p.numero}</span> <span className="text-muted-foreground">{p.tienda}</span>
                   <EnlacesPedido p={p} />
-                  <span className={`block text-xs ${p.error ? "text-destructive" : "text-muted-foreground"}`}>{p.propuesto ? "" : p.error ? `Sin acreditar: ${p.error}` : p.pagado ? "Acreditado y pagado" : p.acreditado ? "Acreditado" : "Falta acreditarlo en Shopify"}</span>
+                  <span className={`block text-xs ${p.error ? "text-destructive" : p.parcial && !p.propuesto ? "font-medium" : "text-muted-foreground"}`}>{estadoDePago(p)}</span>
+                  {p.propina > 0 && !p.propuesto && (
+                    <span className="block text-xs text-muted-foreground">
+                      {plata(p.propina)} de propina {p.propinaPara ? `para ${p.propinaPara}${p.propinaSemana ? `, semana del ${semana(p.propinaSemana)}` : ""}` : "sin repartidor todavía"}
+                    </span>
+                  )}
+                  {puedeEscribir && !p.propuesto && <AccionesDePago p={p} />}
                 </td>
                 <td className="px-2 py-2 text-right tabular-nums">{plata(p.esperado)}</td>
                 <td className="px-2 py-2 text-right tabular-nums">{plata(p.cobrado)}</td>
@@ -135,6 +229,14 @@ export function TablaPedidos({ pedidos, titulo }: { pedidos: PedidoVista[]; titu
               <td className="px-2 py-2 text-right tabular-nums">{plata(cobrado)}</td>
               <Diferencia n={cobrado - esperado} />
             </tr>
+            {propina > 0 && (
+              <tr>
+                <th scope="row" className="pb-2 pr-2 text-left font-normal">Propina del repartidor</th>
+                <td />
+                <td className="px-2 pb-2 text-right tabular-nums">{plata(propina)}</td>
+                <td />
+              </tr>
+            )}
           </tfoot>
         </table>
       </div>
