@@ -2,7 +2,6 @@
 
 import { randomUUID } from "node:crypto";
 import { aplicarCajas, aplicarCotizacion, aplicarEnvio, aplicarFicha } from "@/lib/proveedor/aplicar";
-import type { Especificaciones } from "@/lib/proveedor/especificaciones";
 import { idiomaDeCuenta } from "@/lib/proveedor/cuenta";
 import type { LineaHistorial } from "@/lib/proveedor/historial";
 import { direccionesDeEtiquetas, type EtiquetaPedido } from "@/lib/proveedor/etiquetas-datos";
@@ -39,10 +38,10 @@ export async function prepararSubidaFotoReal(pedidoId: string, nombreArchivo: st
   return { ruta, token: firmada.token };
 }
 
-/** Cotizar o corregir la cotización: unidades y monto total (el costo por unidad se calcula), foto real (ya subida) y comentario. */
+/** Cotizar o corregir la cotización: unidades y monto total (el costo por unidad se calcula), foto real (ya subida), notas del producto y comentario. */
 export async function cotizarPedido(
   pedidoId: string,
-  datos: { unidades: string; montoTotal?: string; comentario?: string; fotoRuta?: string | null },
+  datos: { unidades: string; montoTotal?: string; comentario?: string; fotoRuta?: string | null; notas?: string },
 ): Promise<{ error?: string }> {
   const cuenta = await cuentaProveedorActual();
   if (!cuenta) return SIN_SESION;
@@ -52,18 +51,19 @@ export async function cotizarPedido(
     montoTotal: datos.montoTotal,
     comentario: datos.comentario,
     fotoRuta: datos.fotoRuta || undefined,
+    notas: datos.notas,
   });
 }
 
-/** La foto real (ya subida) y las especificaciones del producto de un pedido en producción o ya enviado. */
+/** La foto real (ya subida) y las notas del producto de un pedido ya cotizado, en producción o enviado. */
 export async function guardarFichaProducto(
   pedidoId: string,
-  datos: { especificaciones: { [K in keyof Especificaciones]: string }; fotoRuta: string | null },
-): Promise<{ error: string } | { especificaciones: Especificaciones; fotoRealRuta: string | null }> {
+  datos: { notas: string; fotoRuta: string | null },
+): Promise<{ error: string } | { notasProducto: string | null; fotoRealRuta: string | null }> {
   const cuenta = await cuentaProveedorActual();
   if (!cuenta) return SIN_SESION;
   if (!esUuid(pedidoId) || !datos || typeof datos !== "object") return { error: "Pedido no válido." };
-  return aplicarFicha(cuenta, pedidoId, { especificaciones: datos.especificaciones, fotoRuta: datos.fotoRuta || undefined });
+  return aplicarFicha(cuenta, pedidoId, { notas: datos.notas, fotoRuta: datos.fotoRuta || undefined });
 }
 
 /** Dirección firmada para subir una imagen de la etiqueta de las cajas de un pedido (en producción o ya enviado) directo al almacenamiento. */
@@ -131,7 +131,7 @@ export async function historialPedidoProveedor(pedidoId: string): Promise<{ line
   const r = await cargarHistorialPedido(supabase, cuenta.proveedor.id, pedidoId, false);
   if ("error" in r) return r;
   const idioma = await idiomaDeCuenta(cuenta.cuentaId);
-  const libres = r.lineas.filter((l) => l.tipo === "nota" || l.tipo === "pagos").flatMap((l) => [l.antes, l.despues]);
+  const libres = r.lineas.filter((l) => l.tipo === "nota" || l.tipo === "pagos" || l.tipo === "especificaciones").flatMap((l) => [l.antes, l.despues]);
   const traducciones = idioma === "zh" ? await traducirTextos(supabase, libres, "zh") : {};
   return { lineas: r.lineas, traducciones };
 }

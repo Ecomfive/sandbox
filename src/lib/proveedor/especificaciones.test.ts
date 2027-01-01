@@ -1,75 +1,37 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { formatearNombreProducto } from "@/lib/producto/nombre-producto";
-import {
-  CLAVES_UNIDAD,
-  contenidoParaNombre,
-  ERROR_CONTENIDO,
-  ERROR_FALTA_FICHA,
-  ERROR_MEDIDAS,
-  ERROR_PESO,
-  especificacionesDeFila,
-  faltaDeFicha,
-  filaDeEspecificaciones,
-  especificacionesEnIdioma,
-  SIN_ESPECIFICACIONES,
-  textoEspecificaciones,
-  UNIDADES_CONTENIDO,
-  validarEspecificaciones,
-  type Especificaciones,
-} from "./especificaciones";
+import { contenidoDeNotas, errorFaltaParaCotizar, faltaDeFicha, leerNotas, MAX_NOTAS_PRODUCTO, notasEnEspanol, pideFichaAlCotizar } from "./especificaciones";
 import { errorEn } from "./textos";
 
-const COMPLETA: Especificaciones = { contenidoCantidad: 60, contenidoUnidad: "capsulas", peso: 120, largo: 8, ancho: 8, alto: 14.5 };
-
-test("lee lo que escribe el proveedor, con punto o con coma, y deja vacío lo que falta", () => {
-  assert.deepEqual(validarEspecificaciones({ contenidoCantidad: "60", contenidoUnidad: "capsulas", peso: "120", largo: "8", ancho: 8, alto: "14,5" }), COMPLETA);
-  assert.deepEqual(validarEspecificaciones({}), SIN_ESPECIFICACIONES);
-  assert.deepEqual(validarEspecificaciones(null), SIN_ESPECIFICACIONES);
-  assert.deepEqual(validarEspecificaciones({ contenidoUnidad: "ml" }), SIN_ESPECIFICACIONES, "la unidad sola no cuenta");
+test("la nota va sin espacios de más, con su límite, y vacía no cuenta", () => {
+  assert.equal(leerNotas("  60 ml, incluye cable USB \n"), "60 ml, incluye cable USB");
+  for (const v of ["", "   ", null, undefined, 60, { a: 1 }]) assert.equal(leerNotas(v), null);
+  assert.equal(leerNotas("x".repeat(900))!.length, MAX_NOTAS_PRODUCTO);
+  assert.match(fs.readFileSync("supabase/migrations/1278_notas_producto_proveedor.sql", "utf8"), new RegExp(`between 1 and ${MAX_NOTAS_PRODUCTO}\\)`));
 });
 
-test("rechaza lo que no es válido", () => {
-  for (const c of [{ contenidoCantidad: "0", contenidoUnidad: "ml" }, { contenidoCantidad: "60" }, { contenidoCantidad: "60", contenidoUnidad: "toString" }, { contenidoCantidad: "abc", contenidoUnidad: "ml" }]) assert.deepEqual(validarEspecificaciones(c), { error: ERROR_CONTENIDO });
-  // «0.12» son kilos: el peso va en gramos.
-  for (const peso of ["0.12", "-5", "100001", "1e3", "Infinity"]) assert.deepEqual(validarEspecificaciones({ peso }), { error: ERROR_PESO }, peso);
-  for (const largo of ["0", "501", "8x8"]) assert.deepEqual(validarEspecificaciones({ largo }), { error: ERROR_MEDIDAS }, largo);
+test("al equipo le llega en español si se tradujo; si no, como se escribió", () => {
+  assert.equal(notasEnEspanol({ notas_producto: "60粒", notas_producto_es: "60 cápsulas" }), "60 cápsulas");
+  assert.equal(notasEnEspanol({ notas_producto: "60粒", notas_producto_es: null }), "60粒");
+  assert.equal(notasEnEspanol({ notas_producto: null, notas_producto_es: "vieja" }), null);
+  assert.equal(notasEnEspanol({}), null, "sin la migración 1278");
 });
 
-test("para marcar enviado hacen falta la foto y todas las especificaciones", () => {
-  assert.deepEqual(faltaDeFicha(null, SIN_ESPECIFICACIONES), ["foto", "contenido", "peso", "medidas"]);
-  assert.deepEqual(faltaDeFicha("ruta", COMPLETA), []);
-  assert.deepEqual(faltaDeFicha(null, COMPLETA), ["foto"]);
-  assert.deepEqual(faltaDeFicha("ruta", { ...COMPLETA, alto: null }), ["medidas"]);
+test("para cotizar hacen falta la foto real y las notas, y el aviso dice cuál", () => {
+  assert.deepEqual(faltaDeFicha(null, null), ["foto", "notas"]);
+  assert.deepEqual(faltaDeFicha("ruta", "60 ml"), []);
+  assert.equal(errorFaltaParaCotizar(["foto", "notas"]), "Para pasarlo a Cotizado falta: la foto real y las notas del producto.");
+  for (const falta of [["foto"], ["notas"], ["foto", "notas"]] as const) assert.notEqual(errorEn(errorFaltaParaCotizar([...falta]), "zh"), errorFaltaParaCotizar([...falta]));
 });
 
-test("se guardan y se leen igual, y se escriben en una línea", () => {
-  assert.deepEqual(especificacionesDeFila(filaDeEspecificaciones(COMPLETA)), COMPLETA);
-  assert.deepEqual(especificacionesDeFila({}), SIN_ESPECIFICACIONES, "sin la migración 1266");
-  assert.equal(textoEspecificaciones(COMPLETA), "60 cápsulas · 120 g · 8 × 8 × 14.5 cm");
-  assert.equal(textoEspecificaciones(COMPLETA, "zh"), "60 胶囊 (capsules) · 120 g · 8 × 8 × 14.5 cm");
-  assert.equal(textoEspecificaciones({ ...SIN_ESPECIFICACIONES, contenidoCantidad: 1, contenidoUnidad: "piezas", largo: 10 }), "1 pieza · 10 × — × — cm");
-  assert.equal(textoEspecificaciones(null), "");
-  const guardado = textoEspecificaciones(COMPLETA);
-  assert.equal(especificacionesEnIdioma(guardado, "zh"), textoEspecificaciones(COMPLETA, "zh"));
-  assert.equal(especificacionesEnIdioma(guardado, "es"), guardado);
-  assert.equal(especificacionesEnIdioma("8 × 8 × 14 cm", "zh"), "8 × 8 × 14 cm");
+test("solo se piden al llegar a Cotizado desde antes: nada de lo que ya avanzó se frena", () => {
+  assert.ok(pideFichaAlCotizar("enviado_cotizacion", "cotizado"));
+  assert.ok(pideFichaAlCotizar("cotizar", "cotizado"));
+  for (const [a, b] of [["cotizado", "cotizado"], ["cotizado", "produccion"], ["produccion", "tracking"], ["produccion", "cotizado"], ["cotizar", "enviado_cotizacion"]]) assert.ok(!pideFichaAlCotizar(a, b), `${a} → ${b}`);
 });
 
-test("el contenido va en el nombre con la abreviatura de la regla de nombres", () => {
-  assert.equal(contenidoParaNombre(COMPLETA), "60 Cap");
-  assert.equal(contenidoParaNombre({ ...COMPLETA, contenidoCantidad: 1, contenidoUnidad: "piezas" }), null);
-  assert.equal(contenidoParaNombre(SIN_ESPECIFICACIONES), null);
-  for (const u of CLAVES_UNIDAD) {
-    const c = contenidoParaNombre({ ...COMPLETA, contenidoCantidad: 1200, contenidoUnidad: u })!;
-    assert.equal(formatearNombreProducto(c), c, u);
-  }
-});
-
-test("las unidades son las mismas que admite la base y los errores salen en chino", () => {
-  const sql = fs.readFileSync("supabase/migrations/1266_ficha_proveedor.sql", "utf8");
-  const lista = /contenido_unidad in \(([^)]+)\)/.exec(sql)![1].split(",").map((x) => x.trim().replaceAll("'", ""));
-  assert.deepEqual(lista, Object.keys(UNIDADES_CONTENIDO));
-  for (const e of [ERROR_CONTENIDO, ERROR_PESO, ERROR_MEDIDAS, ERROR_FALTA_FICHA]) assert.notEqual(errorEn(e, "zh"), e);
+test("de la nota sale el contenido como va en el nombre", () => {
+  for (const [nota, contenido] of [["60 ml, incluye cable USB", "60 ml"], ["Frasco de 90 cápsulas", "90 Cap"], ["90cap", "90 Cap"], ["120 softgels", "120 sg"], ["500 g", "500 gr"], ["2 piezas", "2 Piezas"]] as const) assert.equal(contenidoDeNotas(nota), contenido, nota);
+  for (const nota of [null, "Incluye baterías", "1 pieza", "Batería de 3000 mAh", "5 gatos"]) assert.equal(contenidoDeNotas(nota), null, String(nota));
 });

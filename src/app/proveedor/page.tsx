@@ -75,10 +75,10 @@ export default async function PortalProveedorPage() {
     idioma === "zh"
       ? await traducirTextos(
           supabase,
-          [...activos.flatMap((p) => [p.producto, p.notaParaProveedor]), ...nuevos.map((a) => a.texto), ...(pagos ? [...pagos.filas.map((f) => String(f.valores.producto ?? "")), ...pagos.cambios.map((c) => c.texto)] : [])],
+          [...activos.flatMap((p) => [p.producto, p.notaParaProveedor, p.notasProducto]), ...nuevos.map((a) => a.texto), ...(pagos ? [...pagos.filas.map((f) => String(f.valores.producto ?? "")), ...pagos.cambios.map((c) => c.texto)] : [])],
           "zh",
         )
-      : await traducirTextos(supabase, activos.map((p) => p.comentarioProveedor), "es");
+      : await traducirTextos(supabase, activos.flatMap((p) => [p.comentarioProveedor, p.notasProducto]), "es");
 
   return (
     <PortalChin

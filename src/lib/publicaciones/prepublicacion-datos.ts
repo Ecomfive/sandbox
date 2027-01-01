@@ -7,7 +7,7 @@ import { cargarTiempos, claveTransito } from "@/lib/compras/tiempos-datos";
 import { monedaDePais, tasasUsd } from "@/lib/moneda/tipo-cambio";
 import { plataformaDe, type PlataformaId } from "@/lib/plataformas";
 import { formatearNombreProducto } from "@/lib/producto/nombre-producto";
-import { COLUMNAS_ESPECIFICACIONES, especificacionesDeFila, SIN_ESPECIFICACIONES, textoEspecificaciones, type Especificaciones } from "@/lib/proveedor/especificaciones";
+import { COLUMNAS_NOTAS, notasEnEspanol } from "@/lib/proveedor/especificaciones";
 import { traerTodasConError, traerTodasLasFilas } from "@/lib/supabase/paginar";
 import type { OpcionesCrear } from "./crear-dropi";
 import { fulfillmentDePais, fulfillmentEnMoneda, leerFulfillmentPlataforma } from "./fulfillment-pais";
@@ -51,11 +51,11 @@ export interface CompraPrepublicacion {
   foto: string | null;
 }
 
-/** La ficha que dejó el proveedor en su portal: la foto real y las especificaciones de una unidad. */
+/** La ficha que dejó el proveedor en su portal: la foto real y las notas del producto, en español. */
 export interface FichaProveedor {
   /** N.º de la orden de compra de donde sale. */
   numero: number;
-  especificaciones: Especificaciones;
+  notas: string | null;
   foto: string | null;
 }
 
@@ -269,7 +269,7 @@ export async function cargarPrepublicacion(supabase: SupabaseClient, pais: { id:
       } else {
         g.compras.set(c.id, { id: c.id, numero: Number(c.numero), codigo: c.codigo, etapa: c.etapa, lugar, unidades: Number(i.cantidad_pedida ?? 0), costoUsd: costo !== null && costo > 0 ? costo : null, llegada, destinos: c.tiendas ?? [], foto: productos.size === 1 ? c.foto_url : null });
       }
-      // La foto y las especificaciones de la compra solo sirven si es de un solo producto.
+      // La foto y las notas de la compra solo sirven si es de un solo producto.
       if (productos.size === 1 && fichas.has(c.id)) deUnProducto.add(c.id);
       porProducto.set(id, g);
     }
@@ -318,19 +318,19 @@ export async function cargarPrepublicacion(supabase: SupabaseClient, pais: { id:
     const costoRealUsd = lista.find((c) => c.costoUsd !== null)?.costoUsd ?? null;
     const costo = costoMercancia(costoRealUsd, moneda, tasas.porUsd);
     // Lo que mandó el proveedor: lo de la compra más próxima que lo tenga. Lo que ya se guardó aquí manda, y después la ficha de Producto.
-    const conEspecificaciones = lista.find((c) => deUnProducto.has(c.id) && textoEspecificaciones(fichas.get(c.id)!.especificaciones));
+    const conNotas = lista.find((c) => deUnProducto.has(c.id) && fichas.get(c.id)!.notas);
     const conFoto = lista.find((c) => deUnProducto.has(c.id) && fichas.get(c.id)!.conFoto && c.foto);
-    const origen = conEspecificaciones ?? conFoto;
-    const ficha: FichaProveedor | null = origen ? { numero: origen.numero, especificaciones: conEspecificaciones ? fichas.get(conEspecificaciones.id)!.especificaciones : SIN_ESPECIFICACIONES, foto: conFoto?.foto ?? null } : null;
+    const origen = conNotas ?? conFoto;
+    const ficha: FichaProveedor | null = origen ? { numero: origen.numero, notas: conNotas ? fichas.get(conNotas.id)!.notas : null, foto: conFoto?.foto ?? null } : null;
     const nombre = ((guardada?.nombre as string | null) ?? "").trim() || formatearNombreProducto(s.nombre);
     const datos: DatosPrepublicacion = {
       nombre,
       descripcion: (guardada?.descripcion as string | null) ?? "",
       categorias: (guardada?.categorias as string[] | null) ?? [],
-      peso: num(guardada?.peso) ?? ficha?.especificaciones.peso ?? pesoEnGramos(num(s.peso), s.unidad_peso),
-      largo: num(guardada?.largo) ?? ficha?.especificaciones.largo ?? medidaEnCm(num(s.largo), s.unidad_medida),
-      ancho: num(guardada?.ancho) ?? ficha?.especificaciones.ancho ?? medidaEnCm(num(s.ancho), s.unidad_medida),
-      alto: num(guardada?.alto) ?? ficha?.especificaciones.alto ?? medidaEnCm(num(s.alto), s.unidad_medida),
+      peso: num(guardada?.peso) ?? pesoEnGramos(num(s.peso), s.unidad_peso),
+      largo: num(guardada?.largo) ?? medidaEnCm(num(s.largo), s.unidad_medida),
+      ancho: num(guardada?.ancho) ?? medidaEnCm(num(s.ancho), s.unidad_medida),
+      alto: num(guardada?.alto) ?? medidaEnCm(num(s.alto), s.unidad_medida),
     };
     const base = ficha?.foto ?? lista.find((c) => c.foto)?.foto ?? s.foto_url;
     const fotos = Array.isArray(guardada?.fotos) ? (guardada.fotos as string[]).map(urlDeFoto) : base ? [base] : [];
@@ -386,20 +386,20 @@ export async function cargarPrepublicacion(supabase: SupabaseClient, pais: { id:
   };
 }
 
-/** Lo que el proveedor anotó en su portal, por compra. Sin la migración 1266 (o si falla), nada: la lista sale igual con lo de Producto. */
-async function leerFichasProveedor(supabase: SupabaseClient, paisCodigo: string): Promise<Map<string, { especificaciones: Especificaciones; conFoto: boolean }>> {
+/** Lo que el proveedor anotó en su portal, por compra. Sin la migración 1278 (o si falla), nada: la lista sale igual con lo de Producto. */
+async function leerFichasProveedor(supabase: SupabaseClient, paisCodigo: string): Promise<Map<string, { notas: string | null; conFoto: boolean }>> {
   const { data } = await traerTodasConError<Record<string, unknown>>(
     (d, h) =>
       supabase
         .from("proveedor_pedidos")
-        .select(`compra_id, foto_real_ruta, ${COLUMNAS_ESPECIFICACIONES}`)
+        .select(`compra_id, foto_real_ruta, ${COLUMNAS_NOTAS}`)
         .eq("visible", true)
         .eq("pais_codigo", paisCodigo)
-        .or("foto_real_ruta.not.is.null,contenido_cantidad.not.is.null,peso_g.not.is.null,largo_cm.not.is.null,ancho_cm.not.is.null,alto_cm.not.is.null")
+        .or("foto_real_ruta.not.is.null,notas_producto.not.is.null")
         .order("compra_id")
         .range(d, h) as unknown as PromiseLike<{ data: Record<string, unknown>[] | null; error: unknown }>,
   );
-  return new Map((data ?? []).map((f) => [f.compra_id as string, { especificaciones: especificacionesDeFila(f), conFoto: !!f.foto_real_ruta }]));
+  return new Map((data ?? []).map((f) => [f.compra_id as string, { notas: notasEnEspanol(f), conFoto: !!f.foto_real_ruta }]));
 }
 
 /** Lo que ya se decidió a mano en Análisis de competencia sobre cada producto nuestro: por producto, el veredicto de cada competidor. */

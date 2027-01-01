@@ -263,7 +263,7 @@ export function FichaCompra({
           {/* A solo lectura no hay formulario: los productos se ven al final, como antes. */}
           {!puedeEscribir && compra.tipo === "pais" && <ProductosCompra key={`productos-${compra.id}`} compraId={compra.id} puedeEscribir={false} />}
           {puedeEscribir && compra.etapa === "en_bodega" && <LlegadaDePagoBloque key={`llegada-pago-${compra.id}`} compraId={compra.id} />}
-          <EspecificacionesCompra e={compra.especificaciones} />
+          <EspecificacionesCompra notas={compra.especificaciones} />
           <CajasProveedorCompraBloque key={`cajas-${compra.id}`} compraId={compra.id} />
           <PagosProveedorCompraBloque key={`pagos-${compra.id}`} compraId={compra.id} />
           <ActividadCompra key={compra.id} id={compra.id} puedeComentar={puedeEscribir && puedeComentar} comentarioResaltado={comentarioResaltado} />

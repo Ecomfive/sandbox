@@ -9,7 +9,7 @@ import { cargarFotosDeProductos, type FotosDeProductos } from "@/lib/compras/fot
 import type { FilaCompra } from "./def-compras";
 import { SIN_RESTRICCIONES, dentroDelAlcance, enmascarar, restriccionesDe, type RestriccionesCompras } from "./permisos-compras";
 import type { DestinoCatalogo } from "./tiendas";
-import { COLUMNAS_ESPECIFICACIONES, especificacionesDeFila, textoEspecificaciones, type Especificaciones } from "@/lib/proveedor/especificaciones";
+import { COLUMNAS_NOTAS, notasEnEspanol } from "@/lib/proveedor/especificaciones";
 
 /** La cookie con la última vista elegida (todos, un país o Importadora), para que se mantenga al cambiar de pestaña. */
 export const COOKIE_VISTA_COMPRAS = "compras-vista";
@@ -227,12 +227,12 @@ export async function cargarCompras(ver: string | string[] | undefined): Promise
 interface DelProveedor {
   cajas: number | null;
   etiquetas: number;
-  especificaciones: Especificaciones | null;
+  especificaciones: string | null;
 }
 
 /**
- * Las cajas («Cartons»), las especificaciones del producto y las imágenes de etiqueta de cada compra que está en el portal de un proveedor (16 nov 2026, pedido de Hernán para Francis): las que anotó el proveedor o el equipo, que es lo
- * mismo. Una compra que está en el portal sale aunque todavía no tenga cajas (`cajas` null): es la que se puede anotar. Sin la migración 1266 no salen las especificaciones, y sin la 0299 (o si falla) la lista se ve igual, sin esas columnas.
+ * Las cajas («Cartons»), las especificaciones (las notas del producto) y las imágenes de etiqueta de cada compra que está en el portal de un proveedor (16 nov 2026, pedido de Hernán para Francis): las que anotó el proveedor o el equipo, que es lo
+ * mismo. Una compra que está en el portal sale aunque todavía no tenga cajas (`cajas` null): es la que se puede anotar. Sin la migración 1278 no salen las especificaciones, y sin la 0299 (o si falla) la lista se ve igual, sin esas columnas.
  */
 async function cargarCajasDeProveedor(supabase: ReturnType<typeof createServiceClient>): Promise<Map<string, DelProveedor>> {
   const mapa = new Map<string, DelProveedor>();
@@ -246,10 +246,9 @@ async function cargarCajasDeProveedor(supabase: ReturnType<typeof createServiceC
     );
   try {
     const base = "compra_id, cajas, etiquetas_rutas";
-    const filas = await leer(`${base}, ${COLUMNAS_ESPECIFICACIONES}`).catch(() => leer(base));
+    const filas = await leer(`${base}, ${COLUMNAS_NOTAS}`).catch(() => leer(base));
     for (const f of filas) {
-      const e = especificacionesDeFila(f);
-      mapa.set(f.compra_id, { cajas: f.cajas == null ? null : Number(f.cajas), etiquetas: (f.etiquetas_rutas ?? []).length, especificaciones: textoEspecificaciones(e) ? e : null });
+      mapa.set(f.compra_id, { cajas: f.cajas == null ? null : Number(f.cajas), etiquetas: (f.etiquetas_rutas ?? []).length, especificaciones: notasEnEspanol(f) });
     }
   } catch {
     // Sin la migración: la lista sigue igual.

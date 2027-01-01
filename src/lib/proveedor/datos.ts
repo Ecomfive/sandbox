@@ -4,7 +4,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodasConError } from "@/lib/supabase/paginar";
 import type { EtapaPortal, ViaPortal } from "./espejo";
-import { COLUMNAS_ESPECIFICACIONES, especificacionesDeFila, type Especificaciones } from "./especificaciones";
+import { leerNotas } from "./especificaciones";
 import { cargarConfirmaciones } from "./historial-datos";
 import type { Plazo } from "./transito";
 
@@ -55,14 +55,14 @@ export interface PedidoPortal {
   cajas: number | null;
   /** Las imágenes de la etiqueta de las cajas que subió el proveedor (rutas del bucket del portal, migración 0299). */
   etiquetasRutas: string[];
-  /** Contenido neto, peso y medidas de una unidad, que anota el proveedor (migración 1266). */
-  especificaciones: Especificaciones;
+  /** «Notas del producto», tal como las escribió el proveedor (migración 1278). */
+  notasProducto: string | null;
 }
 
-/** Lo que agregó la migración 1266: sin ella el portal sigue funcionando, sin especificaciones. */
-const COLUMNAS_1266 = `, ${COLUMNAS_ESPECIFICACIONES}`;
+/** Lo que agregó la migración 1278: sin ella el portal sigue funcionando, sin las notas del producto. */
+const COLUMNAS_1278 = ", notas_producto";
 const COLUMNAS =
-  "id, compra_id, referencia, producto, foto_referencia, pais_codigo, via, modalidad, etapa, unidades_pedidas, unidades, monto_total, costo_unitario, nota_para_proveedor, fecha_envio, fecha_llegada, primer_pago, fecha_pago_1, segundo_pago, fecha_pago_2, pagado_a_proveedor, foto_real_ruta, comentario_proveedor, cotizado_en, actualizado_en, anticipo_monto, prioridad, etapa_desde, cajas, etiquetas_rutas" + COLUMNAS_1266;
+  "id, compra_id, referencia, producto, foto_referencia, pais_codigo, via, modalidad, etapa, unidades_pedidas, unidades, monto_total, costo_unitario, nota_para_proveedor, fecha_envio, fecha_llegada, primer_pago, fecha_pago_1, segundo_pago, fecha_pago_2, pagado_a_proveedor, foto_real_ruta, comentario_proveedor, cotizado_en, actualizado_en, anticipo_monto, prioridad, etapa_desde, cajas, etiquetas_rutas" + COLUMNAS_1278;
 /** Lo que agregó la migración 0299: sin ella el portal sigue funcionando, sin cajas ni etiquetas. */
 const COLUMNAS_0299 = ", cajas, etiquetas_rutas";
 /** Lo que agregó la migración 0270: sin ella el portal sigue funcionando, sin prioridades ni plazos. */
@@ -105,7 +105,7 @@ export function pedidoDesdeFila(f: Fila): PedidoPortal {
     etapaDesde: txt(f.etapa_desde),
     cajas: num(f.cajas),
     etiquetasRutas: Array.isArray(f.etiquetas_rutas) ? (f.etiquetas_rutas as unknown[]).map(String) : [],
-    especificaciones: especificacionesDeFila(f),
+    notasProducto: leerNotas(f.notas_producto),
   };
 }
 
@@ -144,12 +144,12 @@ export async function cargarEspejo(supabase: SupabaseClient, proveedorId: string
     leerPedidos(COLUMNAS),
     supabase.from("wms_rutas_envio").select("agente, pais_codigo, via, dias_min, dias_max").eq("activo", true).ilike("agente", proveedor.nombreEnCompras).order("actualizado_en"),
   ]);
-  // Sin la migración 1266 (especificaciones), la 0299 (cajas), la 0270 (prioridad y plazos) o la 0127 (anticipo distinto) el portal sigue funcionando sin esos datos.
-  const sin1266 = COLUMNAS.replace(COLUMNAS_1266, "");
-  const sin0299 = sin1266.replace(COLUMNAS_0299, "");
+  // Sin la migración 1278 (notas del producto), la 0299 (cajas), la 0270 (prioridad y plazos) o la 0127 (anticipo distinto) el portal sigue funcionando sin esos datos.
+  const sin1278 = COLUMNAS.replace(COLUMNAS_1278, "");
+  const sin0299 = sin1278.replace(COLUMNAS_0299, "");
   const sin0270 = sin0299.replace(COLUMNAS_0270, "");
   let pedidos = primeros;
-  for (const columnas of [sin1266, sin0299, sin0270, sin0270.replace(", anticipo_monto", "")]) if (pedidos.error) pedidos = await leerPedidos(columnas);
+  for (const columnas of [sin1278, sin0299, sin0270, sin0270.replace(", anticipo_monto", "")]) if (pedidos.error) pedidos = await leerPedidos(columnas);
   if (pedidos.error) return { error: "No se pudieron cargar los pedidos del proveedor." };
   // Si un país y vía tienen dos rutas activas, manda la que se cambió por último (van en orden).
   const plazos: Record<string, Plazo> = {};
