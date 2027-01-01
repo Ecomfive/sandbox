@@ -43,17 +43,25 @@ test("apagado: la petición sale tal cual, sin preguntar el espacio", async () =
   await fetchConEspacio({ activo: () => false, resolver: async () => assert.fail("no debía preguntar"), base })(URL_T);
   assert.deepEqual(pedidas, [{ url: URL_T, espacio: null }]);
 });
+test("upsert: la llave que es por espacio va completa desde la primera vez; la de otra tabla no cambia", async () => {
+  const { base, pedidas } = falso();
+  const f = fetchConEspacio({ activo: () => false, resolver: async () => null, base });
+  await f("https://x.supabase.co/rest/v1/ven_config?on_conflict=clave", { method: "POST", body: "[]" });
+  await f("https://x.supabase.co/rest/v1/tienda_chats_icomfly?on_conflict=tienda_id%2Cconversacion&columns=%22a%22", { method: "POST", body: "[]" });
+  await f("https://x.supabase.co/rest/v1/tienda_icomfly?on_conflict=tienda_id", { method: "POST", body: "[]" });
+  assert.deepEqual(pedidas.map((p) => new URL(p.url).searchParams.get("on_conflict")), ["workspace_id,clave", "workspace_id,tienda_id,conversacion", "tienda_id"]);
+});
 test("upsert: si la llave no existe en la base prueba la otra forma, una sola vez; con otro error, no", async () => {
   const sin = { status: 400, cuerpo: { code: "42P10" } };
   let { base, pedidas } = falso([sin]);
-  const r = await fetchConEspacio({ activo: () => false, resolver: async () => null, base })(`${URL_T}?on_conflict=clave`, { method: "POST", body: "[]" });
+  const r = await fetchConEspacio({ activo: () => false, resolver: async () => null, base })("https://x.supabase.co/rest/v1/tabla_de_prueba?on_conflict=clave", { method: "POST", body: "[]" });
   assert.equal(r.status, 200);
   assert.equal(new URL(pedidas[1].url).searchParams.get("on_conflict"), "workspace_id,clave");
   ({ base, pedidas } = falso([sin, sin]));
-  assert.equal((await fetchConEspacio({ activo: () => false, resolver: async () => null, base })(`${URL_T}?on_conflict=clave`, { method: "POST", body: "[]" })).status, 400);
+  assert.equal((await fetchConEspacio({ activo: () => false, resolver: async () => null, base })("https://x.supabase.co/rest/v1/tabla_de_prueba?on_conflict=clave", { method: "POST", body: "[]" })).status, 400);
   assert.equal(pedidas.length, 2);
   ({ base, pedidas } = falso([{ status: 400, cuerpo: { code: "23502" } }]));
-  await fetchConEspacio({ activo: () => false, resolver: async () => null, base })(`${URL_T}?on_conflict=clave`, { method: "POST", body: "[]" });
+  await fetchConEspacio({ activo: () => false, resolver: async () => null, base })("https://x.supabase.co/rest/v1/tabla_de_prueba?on_conflict=clave", { method: "POST", body: "[]" });
   assert.equal(pedidas.length, 1);
   assert.equal(otraLlave(new URL(`${URL_T}?on_conflict=workspace_id,a,b`))?.searchParams.get("on_conflict"), "a,b");
 });

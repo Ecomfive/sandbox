@@ -1,6 +1,9 @@
-// El `fetch` con el que el cliente de servicio habla con la base (PostgREST). Hace dos cosas:
+// El `fetch` con el que el cliente de servicio habla con la base (PostgREST). Hace tres cosas:
 // 1. Con los espacios encendidos manda la cabecera `x-espacio`: la base cambia a un rol que no se salta las reglas y separa tablas, vistas y funciones (migración 1208).
 // 2. Si la llave de un upsert no existe (42P10), prueba la otra forma (`workspace_id,clave` ↔ `clave`): así el servidor sirve antes y después de la 1207.
+// 3. Antes de eso ya manda la llave de hoy (`ajustarOnConflict`): con la de antes, cada guardado fallaba una vez y llenaba de errores el registro de la base (1 ene 2027: 11 mil al día).
+import { ajustarOnConflict } from "@/lib/espacios/on-conflict";
+
 type Fetch = typeof fetch;
 
 export interface OpcionesPeticion {
@@ -27,6 +30,17 @@ export function otraLlave(url: URL): URL | null {
   return nueva;
 }
 
+/** La dirección de un upsert con la llave de hoy; la misma si no hay nada que cambiar. */
+export function conLlaveDeHoy(url: URL): URL {
+  const llave = url.searchParams.get("on_conflict");
+  if (!llave) return url;
+  const hoy = ajustarOnConflict(decodeURIComponent(url.pathname.split("/").pop() ?? ""), llave.split(",").map((c) => c.trim())).join(",");
+  if (hoy === llave) return url;
+  const nueva = new URL(url);
+  nueva.searchParams.set("on_conflict", hoy);
+  return nueva;
+}
+
 export function fetchConEspacio(op: OpcionesPeticion): Fetch {
   return async (entrada, init) => {
     const pedir = op.base ?? fetch;
@@ -45,10 +59,11 @@ export function fetchConEspacio(op: OpcionesPeticion): Fetch {
       conCabecera = { ...init, headers: cabeceras };
     }
 
-    const respuesta = await pedir(entrada, conCabecera);
+    const destino = conLlaveDeHoy(url);
+    const respuesta = await pedir(destino === url || entrada instanceof Request ? entrada : destino, conCabecera);
     // Sin llave que coincida, la base no guardó nada: es seguro repetir. El cuerpo es texto (supabase-js), se puede mandar otra vez.
     if (respuesta.status === 400 && typeof init?.body === "string") {
-      const otra = otraLlave(url);
+      const otra = otraLlave(entrada instanceof Request ? url : destino);
       if (otra && ((await respuesta.clone().json().catch(() => null)) as { code?: string } | null)?.code === "42P10") return pedir(otra, conCabecera);
     }
     return respuesta;
