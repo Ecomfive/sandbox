@@ -44,6 +44,8 @@ export interface FilaTablero {
   marcadoEn: string | null;
   grupo: string;
   posicion: number;
+  /** Cuándo el sistema vio la fila por primera vez (migración 1284); Devoluciones se ordena por esto. Null sin la migración. */
+  llegadaEn: string | null;
   /** Pagado por adelantado (26 dic 2026): «espera» = Conciliación no confirmó el dinero y no se entrega; «todo» = no se cobra nada (`porCobrar` va en 0); «parte» = lleva varios pedidos y solo alguno está pagado. */
   prepago: Prepago;
   /** «Recibido en bodega» (29 dic 2026, migración 1251): cuándo Despacho recibió el paquete que devolvió el delivery; undefined sin la migración. */
@@ -160,6 +162,7 @@ export function aFila(r: Record<string, unknown>, clase: Clase): FilaTablero {
     // Con DESINTEGRADO o RECHAZADO de los asesores, la fila va a Rechazados / cancelados aunque Monday la tenga todavía en otro grupo (mover una fila de grupo no siempre cambia su fecha en Monday y no se lee).
     grupo: clase === "devolucion" ? (grupoPorAsesores(r.estado_asesores as string | null) ?? grupoDevolucion(r.grupo as string | null)) : (dia ?? "Sin día"),
     posicion: Number(r.posicion) || 0,
+    llegadaEn: (r.llegada_en as string | null) ?? null,
     prepago: null,
     ...("recibido_bodega_en" in r
       ? { recibidoBodega: (r.recibido_bodega_en as string | null) ?? null, motivoDevolver: (r.motivo_devolver as string | null) ?? null, reprogramadoPara: (r.reprogramado_para as string | null) ?? null }
@@ -233,15 +236,20 @@ export async function cargarCiudad(supabase: SupabaseClient, desde: string, hast
 /** Las devoluciones (todas las tiendas), sin las archivadas; con `archivados`, solo las archivadas. */
 export async function cargarDevoluciones(supabase: SupabaseClient, archivados = false): Promise<{ filas: FilaTablero[]; faltaMigracion: boolean }> {
   let faltaMigracion = false;
-  const columnas = COLUMNAS_DESPACHO;
   const permitidas = await cargarTiendasPermitidas();
-  const crudas = await traerTodasLasFilas<Record<string, unknown>>((d, h) => {
-    const q = soloSusTiendas(supabase.from("mon_despachos").select(columnas).eq("clase", "devolucion"), permitidas);
-    return (archivados ? q.not("archivado_en", "is", null) : q.is("archivado_en", null)).order("item_id").range(d, h);
-  }).catch(() => {
-    faltaMigracion = true;
-    return [] as Record<string, unknown>[];
-  });
+  // Con la migración 1284 se trae y se ordena por cuándo llegó cada fila; sin ella, por el id de Monday (que también solo crece) y la lista carga igual.
+  const leer = (conLlegada: boolean) =>
+    traerTodasLasFilas<Record<string, unknown>>((d, h) => {
+      const q = soloSusTiendas(supabase.from("mon_despachos").select(COLUMNAS_DESPACHO + (conLlegada ? ", llegada_en" : "")).eq("clase", "devolucion"), permitidas);
+      const f = archivados ? q.not("archivado_en", "is", null) : q.is("archivado_en", null);
+      return (conLlegada ? f.order("llegada_en").order("item_id") : f.order("item_id")).range(d, h) as unknown as PromiseLike<{ data: Record<string, unknown>[] | null; error: unknown }>;
+    });
+  const crudas = await leer(true)
+    .catch(() => leer(false))
+    .catch(() => {
+      faltaMigracion = true;
+      return [] as Record<string, unknown>[];
+    });
   return { filas: crudas.map((r) => aFila(r, "devolucion")), faltaMigracion };
 }
 
