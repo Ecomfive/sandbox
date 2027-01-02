@@ -29,6 +29,7 @@ import { hoyPanama, periodoDe } from "@/lib/tienda/rango";
 import { DIAS_CERRADOS, pedidosDeLogistica, type ParteLogistica } from "@/lib/tienda/logistica-pedidos";
 import type { PedidoFila } from "@/lib/tienda/datos";
 import { periodoElegido } from "@/lib/tienda/datos";
+import { ExtensionesDelEquipo } from "@/components/extension/extensiones-del-equipo";
 
 export const metadata = { title: "Logística de tienda" };
 
@@ -63,6 +64,7 @@ export default async function LogisticaTiendaPage({ searchParams }: { searchPara
         <EncabezadoPagina titulo="Logística" oculto>
           Los pedidos de las tiendas de {pais.nombre} en Drop, sin entregar.
         </EncabezadoPagina>
+        <ExtensionesDelEquipo />
         {faltaMigracion ? (
           <FaltaMigracionTienda />
         ) : !tiendas.length ? (
@@ -159,6 +161,7 @@ export default async function LogisticaTiendaPage({ searchParams }: { searchPara
       <EncabezadoPagina titulo="Logística" oculto>
         Los pedidos de las tiendas de {pais.nombre} por preparar y en ruta.
       </EncabezadoPagina>
+      <ExtensionesDelEquipo />
       {faltaMigracion ? (
         <FaltaMigracionTienda />
       ) : !tiendas.length ? (
