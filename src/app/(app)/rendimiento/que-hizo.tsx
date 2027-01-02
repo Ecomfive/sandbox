@@ -2,8 +2,11 @@
 
 import { Fragment, useMemo, useRef, useState, type ReactNode } from "react";
 import { Segmentado } from "@/components/panel/piezas-panel";
+import { PuntoExterno, ResumenExternos } from "@/components/rendimiento/externos";
 import { anilloFoco } from "@/components/ui/field";
 import type { ZonaHorarios } from "@/lib/jornada/zona";
+import { COLOR_EXTERNO, plataformaDeArea, resumenExternos, textoDeArea } from "@/lib/rendimiento/areas-externas";
+import type { PlataformaEnActividad } from "@/lib/rendimiento/uso-externo";
 import { NOMBRE_DISPOSITIVO, duracion, etiquetaHora, horaPanama, tramosDelDia, type Bloque, type Dispositivo, type Jornada, type TramoDia } from "@/lib/rendimiento/jornada";
 import { Flecha, ListaHecho, cosasDe, hora, plural, rangoHoras } from "./piezas-ficha";
 import { PorHora } from "./por-hora";
@@ -15,7 +18,7 @@ const textoHecho = (t: TramoDia) => [t.acciones ? plural(t.acciones, "acción", 
 
 /** Lo que dice un rato en palabras: la línea del día no lo escribe sobre la barra. */
 function textoTramo(t: TramoDia, zona: ZonaHorarios) {
-  return [t.minutos ? rangoHoras(t.desde, t.hasta, zona) : hora(t.desde, zona), t.minutos ? duracion(t.minutos) : null, t.areas.map((a) => a.area).join(", ") || null, textoHecho(t) || null].filter(Boolean).join(" · ");
+  return [t.minutos ? rangoHoras(t.desde, t.hasta, zona) : hora(t.desde, zona), t.minutos ? duracion(t.minutos) : null, t.areas.map((a) => textoDeArea(a.area) ?? a.area).join(", ") || null, textoHecho(t) || null].filter(Boolean).join(" · ");
 }
 
 /** El minuto del día en la zona (las dos, Panamá y Venezuela, tienen horas enteras de diferencia con UTC). */
@@ -52,9 +55,18 @@ function LineaDelDia({ tramos, abiertos, alElegir, zona }: { tramos: TramoDia[];
               onBlur={() => setFoco(null)}
               onMouseEnter={() => setFoco(textoTramo(t, zona))}
               onMouseLeave={() => setFoco(null)}
-              className={`absolute inset-y-1 min-w-1.5 rounded-[4px] transition-colors motion-reduce:transition-none ${abierto ? "bg-primario" : "bg-primario/55 hover:bg-primario"} ${anilloFoco}`}
+              className={`absolute inset-y-1 min-w-1.5 overflow-hidden rounded-[4px] transition-colors motion-reduce:transition-none ${abierto ? "bg-primario" : "bg-primario/55 hover:bg-primario"} ${anilloFoco}`}
               style={{ left: `${izquierda}%`, width: `${Math.max(lugar(t.hasta) - izquierda, 0)}%` }}
-            />
+            >
+              {t.bloques.map((b) => {
+                const plataforma = b.minutos ? plataformaDeArea(b.area) : null;
+                if (!plataforma) return null;
+                const total = Math.max(minutoDelDia(t.hasta, zona) - minutoDelDia(t.desde, zona), 1);
+                const izq = ((minutoDelDia(b.desde, zona) - minutoDelDia(t.desde, zona)) / total) * 100;
+                const ancho = ((minutoDelDia(b.hasta, zona) - minutoDelDia(b.desde, zona)) / total) * 100;
+                return <span key={b.desde} aria-hidden="true" title={textoDeArea(b.area) ?? undefined} className="absolute inset-y-0" style={{ left: `${izq}%`, width: `${Math.max(ancho, 6)}%`, background: COLOR_EXTERNO[plataforma] }} />;
+              })}
+            </button>
           );
         })}
       </div>
@@ -70,6 +82,7 @@ function LineaDelDia({ tramos, abiertos, alElegir, zona }: { tramos: TramoDia[];
       <p aria-live="polite" className="m-0 min-h-5 truncate text-[13px] text-muted-foreground">
         {foco ?? "Pasa el cursor por la línea para ver cada rato. Pulsa uno para abrirlo abajo."}
       </p>
+      <ResumenExternos areas={tramos.flatMap((t) => t.areas)} />
     </div>
   );
 }
@@ -80,7 +93,10 @@ function BloqueDelRato({ b, zona }: { b: Bloque; zona: ZonaHorarios }) {
     <li className="min-w-0">
       <div className="flex flex-wrap items-center gap-x-2 text-[13px]">
         <span className="text-muted-foreground tabular-nums">{b.minutos ? rangoHoras(b.desde, b.hasta, zona) : hora(b.desde, zona)}</span>
-        <span className="font-medium">{b.pagina ?? "Sin página anotada"}</span>
+        <span className="font-medium">
+          {b.area ? <PuntoExterno area={b.area} /> : null}
+          {b.pagina ?? "Sin página anotada"}
+        </span>
         <span className="text-muted-foreground">{[b.area, b.minutos ? duracion(b.minutos) : null, b.minutos ? nombreDispositivo(b.dispositivo) : null].filter(Boolean).join(" · ")}</span>
       </div>
       {cosas.length > 0 && (
@@ -134,6 +150,7 @@ function FilaTramo({ t, abierta, alPulsar, fila, zona }: { t: TramoDia; abierta:
                     </span>
                   )}
                   <span>
+                    <PuntoExterno area={a.area} />
                     {a.area} <span className="text-muted-foreground tabular-nums">{duracion(a.minutos)}</span>
                   </span>
                 </Fragment>
@@ -166,7 +183,11 @@ function FilaTramo({ t, abierta, alPulsar, fila, zona }: { t: TramoDia; abierta:
 /** «Qué hizo»: la línea del día y, debajo, un renglón por rato de trabajo que se abre con el detalle. «Por hora» muestra lo mismo, hora por hora. */
 export function QueHizo({ j, horaInicial }: { j: Jornada; horaInicial: number | null }) {
   const [vista, setVista] = useState<"ratos" | "horas">(horaInicial === null ? "ratos" : "horas");
-  const tramos = useMemo(() => tramosDelDia(j.bloques), [j.bloques]);
+  const externos = useMemo(() => resumenExternos(j.areas), [j.areas]);
+  const [solo, setSolo] = useState<"todo" | PlataformaEnActividad>("todo");
+  const soloEfectivo = externos.some((e) => e.plataforma === solo) ? solo : "todo";
+  const bloques = useMemo(() => (soloEfectivo === "todo" ? j.bloques : j.bloques.filter((b) => plataformaDeArea(b.area) === soloEfectivo)), [j.bloques, soloEfectivo]);
+  const tramos = useMemo(() => tramosDelDia(bloques), [bloques]);
   const [abiertos, setAbiertos] = useState<Set<number>>(new Set());
   const filas = useRef<(HTMLTableRowElement | null)[]>([]);
 
@@ -198,6 +219,14 @@ export function QueHizo({ j, horaInicial }: { j: Jornada; horaInicial: number | 
           valor={vista}
           alCambiar={setVista}
         />
+        {vista === "ratos" && externos.length > 0 && (
+          <Segmentado
+            etiqueta="Qué tiempo mostrar"
+            opciones={[{ valor: "todo" as const, etiqueta: "Todo" }, ...externos.map((e) => ({ valor: e.plataforma, etiqueta: `Solo ${e.etiqueta}` }))]}
+            valor={soloEfectivo}
+            alCambiar={setSolo}
+          />
+        )}
       </div>
       {vista === "horas" ? (
         <PorHora horas={j.horas} inicial={horaInicial} zona={j.zona} />

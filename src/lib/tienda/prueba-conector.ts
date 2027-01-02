@@ -21,6 +21,13 @@ export const nombresQueInteresan = (nombres: readonly string[]) => nombres.filte
 export const FUNCIONES_DE_PEDIDOS = /pedido|orden|order|guia|envio|drop|entreg|acredit|cancel|transport|despach|courier|fulfil|shipment|venta/i;
 export const funcionesDePedidos = (nombres: readonly string[]) => nombres.filter((n) => FUNCIONES_DE_PEDIDOS.test(n)).slice(0, 60);
 
+/**
+ * Las funciones del conector que podrían dar la actividad de cada persona del equipo: tiempo conectado, chats contestados, historial de acciones (2 ene 2027, pedido de Jhokser:
+ * medir el tiempo y las acciones en iComfly sin depender de la extensión). Solo los nombres, nunca datos; hasta 40.
+ */
+export const FUNCIONES_DE_ACTIVIDAD = /usuario|equipo|agente|asesor|miembro|staff|productividad|rendimiento|desempe|conectad|actividad|analitic|analytic/i;
+export const funcionesDeActividad = (nombres: readonly string[]) => nombres.filter((n) => FUNCIONES_DE_ACTIVIDAD.test(n)).slice(0, 40);
+
 /** Sin números largos, correos ni enlaces. */
 export const sinDatos = (t: string) =>
   t
