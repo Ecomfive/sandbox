@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { paginaDeRuta } from "@/lib/rendimiento/datos";
 import { diaPanama, rangoDelDia } from "@/lib/rendimiento/jornada";
-import { esMinutoDeIcomfly, type PlataformaExterna } from "@/lib/rendimiento/uso-externo";
+import { esMinutoDeIcomfly, versionAlDia, type PlataformaExterna } from "@/lib/rendimiento/uso-externo";
 import { frenteDeRuta, restarDias, type ConteoPersona, type DatosUsoPersonas, type JornadaDia, type MinutosExterno, type MinutosPagina, type WhatsappDia } from "@/lib/rendimiento/uso-personas";
 import { traerTodasConError } from "@/lib/supabase/paginar";
 
@@ -51,7 +51,7 @@ export async function cargarUsoPersonas(supabase: SupabaseClient): Promise<(Dato
     traerTodasConError<{ usuario_id: string; minuto: string; plataforma: PlataformaExterna; seccion: string }>((a, b) =>
       supabase.from("uso_externo_minutos").select("usuario_id, minuto, plataforma, seccion").gte("minuto", inicio).order("minuto").range(a, b),
     ),
-    supabase.from("uso_externo_extensiones").select("usuario_id"),
+    supabase.from("uso_externo_extensiones").select("usuario_id, version"),
   ]);
   if (minutos.error) return null;
 
@@ -116,6 +116,7 @@ export async function cargarUsoPersonas(supabase: SupabaseClient): Promise<(Dato
     hoy,
     externos: [...externo.values()],
     conExtension: (extensiones.data ?? []).map((e) => e.usuario_id as string),
+    extensionVieja: (extensiones.data ?? []).filter((e) => !versionAlDia(e.version as string | null)).map((e) => e.usuario_id as string),
     personas: ((perfiles.data ?? []) as { id: string; nombre: string | null; email: string; avatar_url: string | null; ultima_actividad_en: string | null; roles: unknown }[]).map((p) => ({
       id: p.id,
       nombre: p.nombre || p.email,

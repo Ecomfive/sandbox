@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { enActividadDelSistema, esMinutoDeIcomfly, limpiarSeccion, RUTA_ICOMFLY, revisarLatidoExterno, usoHaceSegDeExtension } from "./uso-externo";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { enActividadDelSistema, VERSION_EXTENSION_USO, versionAlDia, esMinutoDeIcomfly, limpiarSeccion, RUTA_ICOMFLY, revisarLatidoExterno, usoHaceSegDeExtension } from "./uso-externo";
 
 test("la sección se queda solo con palabras y dos partes", () => {
   assert.equal(limpiarSeccion("dashboard/orders"), "dashboard/orders");
@@ -44,4 +46,21 @@ test("una plataforma desconocida o un cuerpo raro se rechaza", () => {
 
 test("una versión rara no se guarda", () => {
   assert.deepEqual(revisarLatidoExterno({ version: "<script>" }), { tipo: "senal", version: null });
+});
+
+test("la versión que se exige es la del manifiesto de la extensión", () => {
+  const manifiesto = JSON.parse(readFileSync(fileURLToPath(new URL("../../../extension/ecomfive-uso/manifest.json", import.meta.url)), "utf8")) as { version: string };
+  assert.equal(VERSION_EXTENSION_USO, manifiesto.version);
+});
+
+test("una extensión está al día con la versión de ahora o una más nueva; sin versión o rara, no", () => {
+  assert.equal(versionAlDia("0.3.0"), true);
+  assert.equal(versionAlDia("0.3.1"), true);
+  assert.equal(versionAlDia("0.10.0"), true);
+  assert.equal(versionAlDia("1.0"), true);
+  assert.equal(versionAlDia("0.2.0"), false);
+  assert.equal(versionAlDia("0.2.9"), false);
+  assert.equal(versionAlDia(null), false);
+  assert.equal(versionAlDia("<script>"), false);
+  assert.equal(versionAlDia("0.2.0", "0.2.0"), true);
 });
