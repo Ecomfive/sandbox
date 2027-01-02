@@ -22,7 +22,7 @@ import { conversacionesParaMirar, formaDe, primeraConversacion } from "./forma-c
 import { idsDeFlujos, textosDeFlujo } from "./flujos-icomfly";
 import { resumenDeLogs } from "./ia-icomfly";
 import { resumenDeSaldo } from "./saldo-deepseek";
-import { argumentosPara, canalesYNumeros, detalleDeParametros, codigosDe, cruceRemitenteTipo, detalleSinNumero, etiquetasDeAsesor, mensajesRepetidos, funcionesDePedidos, funcionesDeLeido, nombresDeLista, nombresQueInteresan, parametrosConObligatorios, primerPedido, valoresDeEstado, resumenDeLista, sinDatos, type Dato, type Valores } from "./prueba-conector";
+import { argumentosPara, canalesYNumeros, detalleDeParametros, codigosDe, cruceRemitenteTipo, detalleSinNumero, etiquetasDeAsesor, mensajesRepetidos, funcionesDeActividad, funcionesDePedidos, funcionesDeLeido, nombresDeLista, nombresQueInteresan, parametrosConObligatorios, primerPedido, valoresDeEstado, resumenDeLista, sinDatos, type Dato, type Valores } from "./prueba-conector";
 
 export const SIN_MIGRACION_ICOMFLY = "Falta correr la migración 0284 (iComfly) en Supabase.";
 const PROTOCOLO = "2025-06-18";
@@ -355,7 +355,9 @@ export async function probarIcomfly(supabase: SupabaseClient, tiendaId: string):
   const pausa = lista.herramientas.map((h) => h.name).filter((n) => /paus|flujo|flow/i.test(n));
   // Y las de pedidos, guías, envíos y Drop (solo nombres), para ver qué se puede leer de ahí (16 dic 2026).
   const deEnvios = funcionesDePedidos(lista.herramientas.map((h) => h.name));
-  const resumen = `${nombre || "Conectada"} · ${lista.herramientas.length} funciones${pausa.length ? ` · pausa: ${pausa.join(", ")}` : ""}${deEnvios.length ? ` · pedidos y envíos: ${deEnvios.join(", ")}` : ""}`;
+  // Y las que podrían dar la actividad de cada persona del equipo (2 ene 2027): solo nombres aquí; sus parámetros y su descripción quedan debajo.
+  const deActividad = funcionesDeActividad(lista.herramientas.map((h) => h.name));
+  const resumen = `${nombre || "Conectada"} · ${lista.herramientas.length} funciones${pausa.length ? ` · pausa: ${pausa.join(", ")}` : ""}${deEnvios.length ? ` · pedidos y envíos: ${deEnvios.join(", ")}` : ""}${deActividad.length ? ` · actividad del equipo: ${deActividad.join(", ")}` : ""}`;
   // Debajo del resumen (no se muestra en pantalla) queda qué dejan saber las funciones de lectura para «Por atender», sin datos de clientes (`prueba-conector.ts`, 30 nov 2026).
   const detalle: string[] = [];
   // Costa Rica (19 dic 2026): para saber si la dirección se puede cambiar en Drop desde aquí, qué piden y para qué sirven las funciones de pedidos que escriben (solo la definición, nunca datos).
@@ -455,6 +457,13 @@ async function queEntrega(supabase: SupabaseClient, tiendaId: string, herramient
   for (const nombre of funcionesDeLeido(herramientas.map((h) => h.name))) {
     const h = herramientas.find((x) => x.name === nombre);
     if (h) lineas.push(`  leído: ${nombre}(${parametrosConObligatorios(h.inputSchema).join(", ")}): ${sinDatos(h.description ?? "sin descripción").slice(0, 260)}`);
+  }
+  // Actividad del equipo (2 ene 2027): qué piden y para qué sirven las funciones que podrían dar el tiempo y las acciones de cada persona (solo la definición, nunca datos).
+  const deActividad = funcionesDeActividad(herramientas.map((h) => h.name));
+  if (!deActividad.length) lineas.push("— actividad del equipo: el conector no trae funciones con esos nombres (usuario, equipo, agente, actividad, productividad, rendimiento…)");
+  for (const nombre of deActividad.slice(0, 15)) {
+    const h = herramientas.find((x) => x.name === nombre);
+    if (h) lineas.push(`  actividad: ${nombre}(${parametrosConObligatorios(h.inputSchema).join(", ")}): ${sinDatos(h.description ?? "sin descripción").slice(0, 260)}`);
   }
   // La lista de chats recientes (28 dic 2026): qué significa cada parámetro (sobre todo `solo`, que podría traer directo los no leídos).
   const lista = herramientas.find((x) => x.name === "listar_conversaciones_recientes");

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { PuntoExterno } from "@/components/rendimiento/externos";
 import { ContenedorTabla } from "@/components/tabla/contenedor-tabla";
 import { claseCeldaColumna, claseEncabezadoColumna, claseFilaEncabezado } from "@/components/tabla/estilos-tabla";
 import { anilloFoco, fieldClass } from "@/components/ui/field";
@@ -9,6 +10,7 @@ import { KpiCard, KpiGrid } from "@/components/ui/kpi-card";
 import { Tooltip } from "@/components/ui/tooltip";
 import { SelectorZona } from "@/components/zona-horaria/selector-zona";
 import type { ZonaHorarios } from "@/lib/jornada/zona";
+import { colorDeArea } from "@/lib/rendimiento/areas-externas";
 import { MINUTOS_PAUSA, NOMBRE_DISPOSITIVO, duracion, etiquetaHora, rangoDeHoras, type Jornada } from "@/lib/rendimiento/jornada";
 import { cargarFicha } from "./actions";
 import { Flecha, hora } from "./piezas-ficha";
@@ -60,12 +62,15 @@ function PorArea({ j }: { j: Jornada }) {
             <summary className={`flex cursor-pointer list-none flex-col gap-1 rounded [&::-webkit-details-marker]:hidden ${anilloFoco}`}>
               <span className="flex items-center gap-2 text-sm">
                 <Flecha clase="group-open:rotate-90" />
-                <span className="min-w-0 flex-1 truncate font-medium">{a.area}</span>
+                <span className="min-w-0 flex-1 truncate font-medium">
+                  <PuntoExterno area={a.area} />
+                  {a.area}
+                </span>
                 <span className="shrink-0 text-muted-foreground tabular-nums">
                   {duracion(a.minutos)} · {pct(a.minutos, j.minutosActivos)} %
                 </span>
               </span>
-              <Barra valor={a.minutos} total={j.minutosActivos} />
+              <Barra valor={a.minutos} total={j.minutosActivos} color={colorDeArea(a.area) ?? undefined} />
             </summary>
             <ul className="m-0 mt-2 flex list-none flex-col gap-1 p-0 pl-6 text-[13px]">
               {a.paginas.map((p) => (

@@ -1,7 +1,9 @@
 "use client";
 
 import { useRef, useState, type KeyboardEvent } from "react";
+import { PuntoExterno } from "@/components/rendimiento/externos";
 import { anilloFoco } from "@/components/ui/field";
+import { textoDeArea } from "@/lib/rendimiento/areas-externas";
 import { duracion, etiquetaHora, type HoraJornada } from "@/lib/rendimiento/jornada";
 import type { ZonaHorarios } from "@/lib/jornada/zona";
 import { ListaHecho, cosasDe, plural } from "./piezas-ficha";
@@ -72,7 +74,8 @@ export function PorHora({ horas, inicial, zona }: { horas: HoraJornada[]; inicia
         {actual.paginas.length > 0 && (
           <ul aria-label="Dónde estuvo" className="m-0 flex list-none flex-wrap gap-1.5 p-0">
             {actual.paginas.map((p) => (
-              <li key={p.pagina} className="rounded-full bg-muted px-2 py-0.5 text-xs">
+              <li key={p.pagina} title={textoDeArea(p.pagina) ?? undefined} className="rounded-full bg-muted px-2 py-0.5 text-xs">
+                <PuntoExterno area={p.pagina} />
                 {p.pagina} <span className="text-muted-foreground tabular-nums">{p.minutos} min</span>
               </li>
             ))}

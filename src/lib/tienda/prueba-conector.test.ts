@@ -67,6 +67,13 @@ test("las funciones de pedidos, guías y Drop se reconocen por su nombre (y solo
   assert.equal(funcionesDePedidos(Array.from({ length: 100 }, (_, i) => `pedido_${i}`)).length, 60);
 });
 
+test("funciones de actividad: solo nombres que hablan del equipo, hasta 40", async () => {
+  const { funcionesDeActividad } = await import("./prueba-conector");
+  const r = funcionesDeActividad(["listar_usuarios", "ver_actividad_agente", "productividad_equipo", "enviar_texto_whatsapp", "pausar_bot_conversacion", "tiempo_conectado_asesor"]);
+  assert.deepEqual(r, ["listar_usuarios", "ver_actividad_agente", "productividad_equipo", "tiempo_conectado_asesor"]);
+  assert.equal(funcionesDeActividad(Array.from({ length: 100 }, (_, i) => `usuario_${i}`)).length, 40);
+});
+
 test("valores de estado: cuenta los estados y no deja pasar guías, teléfonos, correos ni enlaces", async () => {
   const { valoresDeEstado } = await import("./prueba-conector");
   const r = valoresDeEstado({

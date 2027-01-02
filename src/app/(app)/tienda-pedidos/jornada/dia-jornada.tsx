@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { PuntoExterno } from "@/components/rendimiento/externos";
 import { anilloFoco, fieldClassSm } from "@/components/ui/field";
 import { NOMBRE_CATEGORIA } from "@/lib/jornada/acciones";
 import { DESFASE_ALMUERZO, horasDelDia, marcasDelDia, NOMBRE_SEVERIDAD, severidad, veredictoDelDia, type DiaJornada, type Reglas, type Severidad } from "@/lib/jornada/calculo";
 import type { DetalleDia, HoraDetalle } from "@/lib/jornada/detalle";
 import { dur, fechaCorta, hm } from "@/lib/jornada/zona";
+import { resumenExternos, textoDeArea } from "@/lib/rendimiento/areas-externas";
 import { detalleDelDia } from "./actions";
 import { FranjaDelDia, Leyenda, Pildora, Punto, Tarjeta, TiraDeHora, type Calculado } from "./piezas-jornada";
 
@@ -51,6 +53,7 @@ export function DiaDetalle({ calculado, dia, fecha, diaNombre, reglas, puedeEdit
   const d = dia;
   const detalle = carga.clave === clave && carga.estado === "listo" ? carga.detalle : undefined;
   const cargando = mide && (carga.clave !== clave || carga.estado === "cargando");
+  const externosDelDia = resumenExternos((detalle?.horas ?? []).flatMap((h) => h.paginas.map((p) => ({ area: p.pagina, minutos: p.minutos }))));
   const horas = horasDelDia(d);
   const marcas = marcasDelDia(d, reglas).sort((a, b) => b.severidad - a.severidad);
   const reportado = d.reportado;
@@ -78,6 +81,9 @@ export function DiaDetalle({ calculado, dia, fecha, diaNombre, reglas, puedeEdit
           <Dato valor={d.almuerzo ? `${hm(d.almuerzo[0])}–${hm(d.almuerzo[1])}` : "—"} titulo={d.almuerzoPrevisto !== null ? `Almuerzo · turno ${hm(d.almuerzoPrevisto)}` : "Almuerzo · sin hora"} nota={almuerzo[0]} s={almuerzo[1]} />
           <Dato valor={hm(d.salio!)} titulo={`Salió · turno ${hm(d.fin)}`} nota={salida[0]} s={salida[1]} />
           <Dato valor={dur(d.activos)} titulo={`Activo · previsto ${dur(d.previsto)}`} />
+          {externosDelDia.map((e) => (
+            <Dato key={e.plataforma} valor={dur(e.minutos)} titulo={e.texto} />
+          ))}
           <Dato valor={d.sinActividad ? dur(d.sinActividad) : "0 min"} titulo="Sin actividad en la jornada" nota={d.sinActividad >= reglas.leve ? NOMBRE_SEVERIDAD[severidad(d.sinActividad, reglas)] : undefined} s={severidad(d.sinActividad, reglas)} />
           <Dato valor={d.extra ? dur(d.extra) : "0 min"} titulo="Extra que es trabajo" nota={d.repone > 0 ? `Repone ${dur(d.repone)}` : undefined} s={d.repone >= 30 ? 2 : 0} />
         </div>
@@ -268,7 +274,8 @@ function FilaHora(p: {
             {p.info?.paginas.length ? (
               <div className="mb-1.5 flex flex-wrap gap-1.5">
                 {p.info.paginas.map((x) => (
-                  <span key={x.pagina} className="rounded-full border border-border bg-card px-2.5 py-0.5 text-xs">
+                  <span key={x.pagina} title={textoDeArea(x.pagina) ?? undefined} className="rounded-full border border-border bg-card px-2.5 py-0.5 text-xs">
+                    <PuntoExterno area={x.pagina} />
                     {x.pagina} <b>{x.minutos} min</b>
                   </span>
                 ))}
