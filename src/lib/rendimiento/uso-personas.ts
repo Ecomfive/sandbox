@@ -85,6 +85,8 @@ export interface DatosUsoPersonas {
   externos: MinutosExterno[];
   /** Quién tiene la extensión puesta. */
   conExtension: string[];
+  /** De esos, quién la tiene vieja (2 ene 2027: desde la 0.3.0 mide también iComfly). */
+  extensionVieja?: string[];
 }
 
 export interface FilaPersonaUso extends PersonaUso {
@@ -98,6 +100,8 @@ export interface FilaPersonaUso extends PersonaUso {
   paginas: { frente: FrenteUso; pagina: string; minutos: number }[];
   /** Tiene la extensión: sus ceros en otras plataformas son ceros de verdad. */
   midiendo: boolean;
+  /** Tiene la extensión, pero una versión anterior a la de ahora: no mide iComfly. */
+  extensionVieja: boolean;
   minutosExterno: number;
   porPlataforma: Partial<Record<PlataformaExterna, number>>;
   /** Qué parte de su tiempo total fue en el sistema; null si no se mide o no hubo tiempo. */
@@ -163,6 +167,7 @@ export function resumirPersonas(d: DatosUsoPersonas, desde: string): ResumenPers
       return {
         ...p,
         midiendo,
+        extensionVieja: midiendo && (d.extensionVieja ?? []).includes(p.id),
         minutosExterno,
         porPlataforma,
         pctSistema: midiendo && total + minutosExterno > 0 ? pct(total, total + minutosExterno) : null,

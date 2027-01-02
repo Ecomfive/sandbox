@@ -133,6 +133,7 @@ export function PanelPersonas({ datos, hoy, altas }: { datos: DatosUsoPersonas; 
 
   const noEntraron = r.filas.filter((f) => f.minutos === 0);
   const sinExtension = r.filas.filter((f) => !f.midiendo);
+  const extensionVieja = r.filas.filter((f) => f.extensionVieja);
   const masUsado = [...r.porFrente].filter((f) => f.frente !== "general").sort((a, b) => b.minutos - a.minutos)[0];
   const wa = r.whatsapp.reduce((t, w) => ({ crm: t.crm + w.crm, celular: t.celular + w.celular }), { crm: 0, celular: 0 });
   const conteoWa = { sistema: wa.crm, dropi: wa.celular };
@@ -178,7 +179,7 @@ export function PanelPersonas({ datos, hoy, altas }: { datos: DatosUsoPersonas; 
                 <th scope="col" className={claseThLista}>
                   Tiempo activo
                 </th>
-                <th scope="col" className={`${claseThLista} text-right`} title="Su tiempo en el sistema, de todo el tiempo medido: sistema más Dropi, Effi, Drop y Shopify.">
+                <th scope="col" className={`${claseThLista} text-right`} title="Su tiempo en el sistema, de todo el tiempo medido: sistema más Dropi, Effi, Drop, Shopify, iComfly y Servientrega.">
                   En el sistema
                 </th>
                 {[...FRENTES_USO, ...PLATAFORMAS_EXTERNAS].map((x) => (
@@ -227,6 +228,7 @@ export function PanelPersonas({ datos, hoy, altas }: { datos: DatosUsoPersonas; 
         </div>
         <p className="m-0 border-t border-border pt-3 text-xs text-muted-foreground">
           {sinExtension.length ? `Sin la extensión «Ecomfive · Uso»: ${sinExtension.map((f) => f.nombre.split(" ")[0]).join(", ")}. ` : "Todo el equipo tiene la extensión «Ecomfive · Uso». "}
+          {extensionVieja.length ? `Con una versión vieja (no mide iComfly): ${extensionVieja.map((f) => f.nombre.split(" ")[0]).join(", ")}. ` : ""}
           <a href="/extensiones/ecomfive-uso.zip" className="underline underline-offset-2">
             Descargar la extensión
           </a>

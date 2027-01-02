@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Ecomfive · Uso",
-  "version": "0.2.0",
-  "description": "Cuenta los minutos activos en Dropi, Effi, Drop y Shopify para saber qué traer al sistema Ecomfive. No guarda contenido de las páginas.",
+  "version": "0.3.0",
+  "description": "Cuenta los minutos activos en Dropi, Effi, Drop, Shopify, iComfly y Servientrega (SISCORE) para saber qué traer al sistema Ecomfive y cuánto se trabaja en iComfly y Servientrega. No guarda contenido de las páginas.",
   "permissions": ["alarms", "idle", "storage"],
   "host_permissions": [
     "https://mom-beta-proveduria.vercel.app/*",
@@ -12,7 +12,12 @@
     "https://effi.com.co/*",
     "https://*.effi.com.co/*",
     "https://app.soydrop.com/*",
-    "https://admin.shopify.com/*"
+    "https://admin.shopify.com/*",
+    "https://www.icomfly.com/*",
+    "https://icomfly.com/*",
+    "https://*.appsiscore.com/*",
+    "https://servientrega.com.pa/*",
+    "https://www.servientrega.com.pa/*"
   ],
   "background": { "service_worker": "fondo.js" },
   "content_scripts": [{ "matches": ["https://mom-beta-proveduria.vercel.app/*"], "js": ["puente.js"], "run_at": "document_idle" }],

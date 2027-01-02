@@ -1,6 +1,7 @@
 // Equipo › Rendimiento: la jornada de una persona a partir de sus minutos en el sistema (`actividad_minutos`, migración 0166) y de lo
 // que guardó (`historial_auditoria`). Sin base ni React, con prueba.
 
+import { plataformaDeRutaExterna, PLATAFORMAS_EXTERNAS, RUTA_ICOMFLY, RUTA_SISCORE } from "./uso-externo";
 import { inicioDelDia, type ZonaHorarios } from "@/lib/jornada/zona";
 import { usoDentroDelMinuto } from "./latido";
 import { FRENTES_USO, frenteDeRuta } from "./uso-personas";
@@ -127,7 +128,13 @@ export function rutaDeLatido(ruta: unknown): string | null {
 
 const MINUTO = 60_000;
 
-const areaDeRuta = (ruta: string) => FRENTES_USO.find((f) => f.id === frenteDeRuta(ruta))?.etiqueta ?? "General";
+/** El área de un minuto que vino de otra plataforma (iComfly, Servientrega): su nombre, aparte de las partes del sistema. */
+function areaExterna(ruta: string): string | null {
+  const p = plataformaDeRutaExterna(ruta);
+  return p ? (PLATAFORMAS_EXTERNAS.find((x) => x.id === p)?.etiqueta ?? null) : null;
+}
+
+const areaDeRuta = (ruta: string) => areaExterna(ruta) ?? FRENTES_USO.find((f) => f.id === frenteDeRuta(ruta))?.etiqueta ?? "General";
 
 /** Lo agrupa en bloques: un cambio de página o de dispositivo, o una pausa, empieza otro. */
 function armarBloques(minutos: { t: number; pagina: string; area: string; dispositivo: Dispositivo | null }[]): Bloque[] {
@@ -284,7 +291,7 @@ export function agruparHechas(cosas: CosaHecha[]): { titulo: string | null; cosa
 }
 
 /** Las páginas que no están en el menú, para no mostrar una ruta. */
-const RUTAS_SIN_MENU: Record<string, string> = { "/ayuda": "Centro de ayuda", "/notificaciones": "Notificaciones", "/actualizaciones": "Actualizaciones", "/actualizar-datos": "Actualizar datos" };
+const RUTAS_SIN_MENU: Record<string, string> = { [RUTA_ICOMFLY]: "iComfly", [RUTA_SISCORE]: "Servientrega", "/ayuda": "Centro de ayuda", "/notificaciones": "Notificaciones", "/actualizaciones": "Actualizaciones", "/actualizar-datos": "Actualizar datos" };
 
 /** El nombre de una ruta que no está en el menú: «/ventas-tiendas/pipeline» es «Ventas tiendas › Pipeline». Sin códigos: un número o un ID no dicen nada. */
 export function nombreDeRuta(ruta: string): string {

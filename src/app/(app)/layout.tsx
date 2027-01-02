@@ -7,6 +7,9 @@ import { BarraMigas } from "@/components/barra-migas";
 import { LatidoPresencia } from "@/components/latido-presencia";
 import { AvisoPedidosNuevos } from "@/components/tienda/aviso-pedidos-nuevos";
 import { AvisoInactividad } from "@/components/aviso-inactividad";
+import { AvisoExtensionUso } from "@/components/aviso-extension-uso";
+import { avisoExtensionUso } from "@/lib/rendimiento/extension-uso-servidor";
+import { VERSION_EXTENSION_USO } from "@/lib/rendimiento/uso-externo";
 import { AvisoPersonal } from "@/components/aviso-personal";
 import { AvisoSalidaChat } from "@/components/tienda/aviso-salida-chat";
 import { ProveedorPendientesVivos } from "@/components/pendientes-vivos";
@@ -110,6 +113,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     if (usuarioId && (await cuentaDeRepartidor(usuarioId))) redirect(RUTA_PANEL_REPARTIDOR);
   }
   // Quien administra sin la verificación en dos pasos, mientras no es obligatoria: una invitación a activarla.
+  // La extensión «Ecomfive · Uso» al día (2 ene 2027): obligatoria para las asesoras, que su tiempo en iComfly cuente. Una franja roja hasta que avise la versión nueva.
+  const extensionUso = usuario && !usuario.vistaPrevia ? await avisoExtensionUso(supabase, usuario) : null;
   const invitarDosPasos = !!usuario && !usuario.vistaPrevia && (await getDosPasos())?.estado === "invitar";
   const favoritos = usuario ? favoritosDeSesion : [];
   const areas = construirAreas(plataformasPais, paisActual.codigo);
@@ -149,6 +154,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       {usuario && <AvisoPersonal />}
       {usuario && <AvisoSalidaChat />}
       {usuario && avisoInactividad && <AvisoInactividad />}
+      {extensionUso && <AvisoExtensionUso estado={extensionUso} version={VERSION_EXTENSION_USO} />}
       {usuario?.vistaPrevia && <BannerVistaPrevia rolNombre={usuario.vistaPrevia.rolNombre} />}
       {invitarDosPasos && <AvisoDosPasos />}
       <div className="flex min-h-full">

@@ -1,9 +1,11 @@
-// «Ecomfive · Uso»: cada minuto mira si la persona está activa en la pestaña de delante y si esa pestaña es de Dropi, Effi, Drop o Shopify. Si lo es, le dice al
+// «Ecomfive · Uso»: cada minuto mira si la persona está activa en la pestaña de delante y si esa pestaña es de Dropi, Effi, Drop, Shopify o iComfly. Si lo es, le dice al
 // sistema la plataforma y la sección (sin números, ids ni el nombre de la tienda). No lee las páginas: Chrome solo le deja ver la dirección de esas plataformas,
 // no la de ningún otro sitio. Quién es la persona lo dice la llave que trae puente.js al abrir el sistema: sin ella no se anota nada y el ícono muestra «!».
 const RUTA = "https://mom-beta-proveduria.vercel.app/api/uso-externo";
 /** Igual que el sistema: activa es con mouse o teclado en los últimos 5 minutos. */
 const SEGUNDOS_ACTIVA = 300;
+/** El uso «estricto» del sistema: mouse o teclado dentro del último minuto y cuarto (0.3.0: se lo dice al sistema, que lo usa para las horas de trabajo de iComfly). */
+const SEGUNDOS_ESTRICTA = 75;
 const VERSION = chrome.runtime.getManifest().version;
 
 const PLATAFORMAS = [
@@ -11,6 +13,9 @@ const PLATAFORMAS = [
   { id: "effi", es: (h) => h === "effi.com.co" || h.endsWith(".effi.com.co") },
   { id: "drop", es: (h) => h === "app.soydrop.com" },
   { id: "shopify", es: (h) => h === "admin.shopify.com" },
+  { id: "icomfly", es: (h) => h === "icomfly.com" || h === "www.icomfly.com" },
+  // SISCORE (clientes de Servientrega) y la página de Servientrega Panamá: 0.3.0, el tiempo de quien coordina la logística.
+  { id: "siscore", es: (h) => h === "appsiscore.com" || h.endsWith(".appsiscore.com") || h === "servientrega.com.pa" || h === "www.servientrega.com.pa" },
 ];
 
 /** Las dos primeras palabras de la dirección. En Shopify se salta «/store/<tienda>». */
@@ -53,7 +58,7 @@ async function medir() {
   if (!pestana?.url) return;
   const url = new URL(pestana.url);
   const plataforma = PLATAFORMAS.find((p) => url.protocol === "https:" && p.es(url.hostname));
-  if (plataforma) await avisar({ plataforma: plataforma.id, seccion: seccionDe(url, plataforma.id) });
+  if (plataforma) await avisar({ plataforma: plataforma.id, seccion: seccionDe(url, plataforma.id), estricto: (await chrome.idle.queryState(SEGUNDOS_ESTRICTA)) === "active" });
 }
 
 function arrancar() {

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { paginaDeRuta } from "@/lib/rendimiento/datos";
 import { diaPanama, rangoDelDia } from "@/lib/rendimiento/jornada";
-import type { PlataformaExterna } from "@/lib/rendimiento/uso-externo";
+import { plataformaDeRutaExterna, versionAlDia, type PlataformaExterna } from "@/lib/rendimiento/uso-externo";
 import { frenteDeRuta, restarDias, type ConteoPersona, type DatosUsoPersonas, type JornadaDia, type MinutosExterno, type MinutosPagina, type WhatsappDia } from "@/lib/rendimiento/uso-personas";
 import { traerTodasConError } from "@/lib/supabase/paginar";
 
@@ -51,13 +51,21 @@ export async function cargarUsoPersonas(supabase: SupabaseClient): Promise<(Dato
     traerTodasConError<{ usuario_id: string; minuto: string; plataforma: PlataformaExterna; seccion: string }>((a, b) =>
       supabase.from("uso_externo_minutos").select("usuario_id, minuto, plataforma, seccion").gte("minuto", inicio).order("minuto").range(a, b),
     ),
-    supabase.from("uso_externo_extensiones").select("usuario_id"),
+    supabase.from("uso_externo_extensiones").select("usuario_id, version"),
   ]);
   if (minutos.error) return null;
 
   const paginas = new Map<string, { persona: string; dia: string; ruta: string; minutos: number }>();
   const jornada = new Map<string, { persona: string; dia: string; primero: number; ultimo: number }>();
+  // Los minutos de iComfly viven con los del sistema (`actividad_minutos`, ruta `/externo/icomfly`) para que Rendimiento y la Jornada los cuenten; aquí son tiempo en otra
+  // plataforma, como Dropi o Effi: no suman a una parte del sistema ni a su jornada.
+  const deIcomfly: { usuario_id: string; minuto: string; plataforma: PlataformaExterna; seccion: string }[] = [];
   for (const m of minutos.data ?? []) {
+    const externa = plataformaDeRutaExterna(m.ruta);
+    if (externa) {
+      deIcomfly.push({ usuario_id: m.usuario_id, minuto: m.minuto, plataforma: externa, seccion: "" });
+      continue;
+    }
     const dia = diaPanama(m.minuto);
     const k = `${m.usuario_id}|${dia}|${m.ruta}`;
     const x = paginas.get(k) ?? { persona: m.usuario_id, dia, ruta: m.ruta, minutos: 0 };
@@ -97,7 +105,7 @@ export async function cargarUsoPersonas(supabase: SupabaseClient): Promise<(Dato
   }
 
   const externo = new Map<string, MinutosExterno>();
-  for (const e of externos.data ?? []) {
+  for (const e of [...(externos.data ?? []), ...deIcomfly]) {
     const dia = diaPanama(e.minuto);
     const k = `${e.usuario_id}|${dia}|${e.plataforma}|${e.seccion}`;
     const x = externo.get(k) ?? { persona: e.usuario_id, dia, plataforma: e.plataforma, seccion: e.seccion, minutos: 0 };
@@ -109,6 +117,7 @@ export async function cargarUsoPersonas(supabase: SupabaseClient): Promise<(Dato
     hoy,
     externos: [...externo.values()],
     conExtension: (extensiones.data ?? []).map((e) => e.usuario_id as string),
+    extensionVieja: (extensiones.data ?? []).filter((e) => !versionAlDia(e.version as string | null)).map((e) => e.usuario_id as string),
     personas: ((perfiles.data ?? []) as { id: string; nombre: string | null; email: string; avatar_url: string | null; ultima_actividad_en: string | null; roles: unknown }[]).map((p) => ({
       id: p.id,
       nombre: p.nombre || p.email,
