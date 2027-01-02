@@ -4,6 +4,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { claveCatalogo } from "../finanzas/libro-excel";
+import { guardarPreciosDeLista } from "./precio-lista";
 import { ESTADOS_ENTREGA, METODOS_PAGO, type EstadoEntrega, type ExtrasMatriz, type LineaVenta, type MetodoPago, type OrdenVenta } from "./matriz";
 
 /** Órdenes por lote: con sus líneas y datos de cliente quedan lejos del límite de 1 MB de una Server Action. */
@@ -253,6 +254,8 @@ export async function guardarLoteOrdenes(supabase: SupabaseClient, origen: strin
     const { error: e } = await supabase.from("ven_orden_lineas").insert(lineas.slice(i, i + 1000));
     if (e) throw new Error(`ven_orden_lineas: ${e.message}`);
   }
+  // El precio de lista de cada línea, como lo muestra Shopify (migración 1282). Va aparte y nunca falla: sin la columna, los pedidos se guardan igual.
+  await guardarPreciosDeLista(supabase, aGuardar).catch(() => 0);
   // La cantidad vigente de las líneas que Shopify cambió (migración 1077). Va aparte: sin la columna, los pedidos se guardan igual.
   for (const o of aGuardar)
     for (const l of o.lineas)

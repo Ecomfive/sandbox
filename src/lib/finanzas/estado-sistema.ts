@@ -394,6 +394,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1281", que: "Espacios de trabajo: lo que no dice su espacio solo ve Ecomfive, con las reglas puestas", prueba: { tipo: "funcion", nombre: "espacio_sin_cabecera" } },
   { migracion: "1280", que: "Desempeño › Proveeduría: metas de unidades por país", prueba: { tipo: "columna", nombre: "desempeno_metas", columna: "netas" } },
   { migracion: "1279", que: "Dropi en Finanzas: la actualización diaria ya no se corta por tiempo y el efectivo de transportistas va en dólares", prueba: { tipo: "columna", nombre: "del_transportistas_vistos", columna: "monedas" } },
+  { migracion: "1282", que: "Pedidos de tienda: el precio de cada producto y el subtotal se ven como en Shopify (precio de lista de cada línea)", prueba: { tipo: "columna", nombre: "ven_orden_lineas", columna: "precio_lista" } },
   { migracion: "1261", que: "Selección: «¿Lo tenemos?» y la lista de vendidos sin registro", prueba: { tipo: "tabla", nombre: "testing_ya_vendidos" } },
 ];
 

@@ -120,6 +120,8 @@ export interface OrdenVenta {
   despachada_en?: string | null;
   /** Precio por unidad de cada línea (por su número), ya con su descuento. Solo de Shopify y fuera de la huella: ver `finanzas/precios-lineas.ts`. */
   precios?: Record<number, number>;
+  /** Precio de lista por unidad de cada línea (por su número), sin descuentos: el que muestra Shopify. Solo de Shopify y fuera de la huella: ver `ventas/precio-lista.ts`. */
+  precios_lista?: Record<number, number>;
   /** La provincia de la dirección de envío. Solo de Shopify y fuera de la huella: la guarda `guardarProvincias` (`finanzas/precios-lineas.ts`). */
   provincia?: string | null;
   /**
