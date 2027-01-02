@@ -9,6 +9,7 @@ import { useToast } from "@/components/ui/toast";
 import { archivarFila, cambiarCelda, cambiarCeldaMasivo, comentarFila, crearFila, detalleFila, moverFila, restaurarFila, subirComprobante, type DetalleFila } from "@/app/(app)/despacho-ciudad/actions";
 import { colorDe, diaTexto, ESTADOS_ELEGIBLES, etiquetasDe, nombreEstado, GRUPOS_DEVOLUCION, grupoPorAsesores, sumasGrupo, textoSobre, type Columna } from "@/lib/despacho/etiquetas";
 import type { Clase, FilaTablero } from "@/lib/despacho/datos";
+import { compararDevoluciones, esOrdenDevoluciones, ORDEN_INICIAL, ORDENES_DEVOLUCION, type OrdenDevoluciones } from "@/lib/despacho/orden-llegada";
 import { FechaHora } from "@/components/ui/fecha-hora";
 import { FichaPedido } from "@/app/(app)/tienda-pedidos/ficha-pedido";
 import { BotonSinResponder, LogoConCuenta, usePendientesWhatsapp } from "@/app/(app)/tienda-pedidos/whatsapp-pendientes";
@@ -159,6 +160,25 @@ export function TableroDespacho({
   const [tipo, setTipo] = useState("");
   const [busqueda, setBusqueda] = useState("");
   const [agrupar, setAgrupar] = useState<Agrupar>("dia");
+  // Devoluciones (2 ene 2027): por orden de llegada o por número de pedido, en los dos sentidos; cada persona deja el suyo.
+  const [orden, setOrden] = useState<OrdenDevoluciones>(ORDEN_INICIAL);
+  useEffect(() => {
+    let guardado: string | null = null;
+    try {
+      guardado = localStorage.getItem("despacho-devoluciones-orden-v1");
+    } catch {
+      guardado = null;
+    }
+    if (esOrdenDevoluciones(guardado)) queueMicrotask(() => setOrden(guardado as OrdenDevoluciones));
+  }, []);
+  const cambiarOrden = (nuevo: OrdenDevoluciones) => {
+    setOrden(nuevo);
+    try {
+      localStorage.setItem("despacho-devoluciones-orden-v1", nuevo);
+    } catch {
+      // Sin almacenamiento: el orden vale en esta pantalla y no se recuerda.
+    }
+  };
   const [cerrados, setCerrados] = useState<Record<string, boolean>>({});
   // Cuántas filas se dibujan de cada grupo (21 dic 2026, velocidad: Devoluciones tiene ~3.900 y se dibujaban todas de entrada); las demás, al bajar.
   const [limites, setLimites] = useState<Record<string, number>>({});
@@ -280,12 +300,14 @@ export function TableroDespacho({
     else if (modo === "dia") claves = [...new Set([...(mostrarHoy ? [hoy] : []), ...visibles.map(claveDe)])].sort().reverse();
     else claves = [...new Set(visibles.map(claveDe))].sort();
     return claves.map((k, i) => {
-      const lista = visibles.filter((f) => claveDe(f) === k).sort((a, b) => a.posicion - b.posicion || (a.numero ?? "").localeCompare(b.numero ?? ""));
+      const lista = visibles
+        .filter((f) => claveDe(f) === k)
+        .sort(esCiudad ? (a, b) => a.posicion - b.posicion || (a.numero ?? "").localeCompare(b.numero ?? "") : (a, b) => compararDevoluciones(a, b, orden));
       const color =
         modo === "grupo" ? (GRUPOS_DEVOLUCION.find((g) => g.nombre === k)?.color ?? "#8a35c9") : modo === "dia" ? COLOR_DIA[i % COLOR_DIA.length] : (colorDe(modo, k) ?? "#9ca3af");
       return { clave: k, titulo: modo === "dia" ? `${diaTexto(k === "Sin día" ? null : k)}${k === hoy ? " · hoy" : ""}` : k, color, filas: lista, sumas: sumasGrupo(paraResumen(lista, esCiudad && modo !== "courier" && vista === "TODOS").filas) };
     });
-  }, [visibles, agrupar, esCiudad, hoy, mostrarHoy, vista]);
+  }, [visibles, agrupar, esCiudad, hoy, mostrarHoy, vista, orden]);
 
   const soltar = (destino: string) => (e: DragEvent) => {
     e.preventDefault();
@@ -575,6 +597,39 @@ export function TableroDespacho({
             </>
           )}
         </MenuDesplegable>
+        {!esCiudad && (
+          <MenuDesplegable
+            etiqueta="Ordenar"
+            alineacion="izquierda"
+            claseMenu="w-72"
+            claseBoton={botonBarra(orden !== ORDEN_INICIAL)}
+            contenidoBoton={
+              <>
+                Orden: {ORDENES_DEVOLUCION.find((o) => o.id === orden)?.corto}
+                <span aria-hidden="true">▾</span>
+              </>
+            }
+          >
+            {(cerrar) =>
+              ORDENES_DEVOLUCION.map((o) => (
+                <button
+                  key={o.id}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={orden === o.id}
+                  onClick={() => {
+                    cambiarOrden(o.id);
+                    cerrar();
+                  }}
+                  className={claseOpcionMenu}
+                >
+                  <Marca activa={orden === o.id} radio />
+                  {o.nombre}
+                </button>
+              ))
+            }
+          </MenuDesplegable>
+        )}
         {esCiudad && (
           <MenuDesplegable
             etiqueta="Agrupar por"
