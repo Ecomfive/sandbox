@@ -377,7 +377,7 @@ export async function probarIcomfly(supabase: SupabaseClient, tiendaId: string):
   const pruebas = Promise.all([queEntrega(supabase, tiendaId, lista.herramientas, detalle).catch(() => detalle.push("No se pudo terminar la prueba.")), canalesDeLosChats(supabase, tiendaId, canales).catch(() => canales.push("No se pudo terminar el conteo."))]);
   await Promise.race([pruebas, new Promise((listo) => (reloj = setTimeout(listo, TOPE_PRUEBA)))]);
   clearTimeout(reloj);
-  await supabase.from("tienda_icomfly").update({ ultima_prueba: [resumen, ...canales, ...detalle].join(SALTO).slice(0, 20_000), ultimo_error: null }).eq("tienda_id", tiendaId);
+  await supabase.from("tienda_icomfly").update({ ultima_prueba: [resumen, ...canales, ...detalle].join(SALTO).slice(0, 30_000), ultimo_error: null }).eq("tienda_id", tiendaId);
   return { resumen };
 }
 
@@ -494,6 +494,9 @@ async function queEntrega(supabase: SupabaseClient, tiendaId: string, herramient
       return `${e.total} etiquetas; de asesor: ${e.deAsesor.map((x) => `«${x.nombre}» (id ${x.id ?? "?"}, chats ${x.chats ?? "?"})`).join(", ") || "ninguna"}`;
     }),
     mirar("listar_conversaciones_recientes", { limite: 50 }, ["limite"]),
+    // Actividad del equipo (2 ene 2027, solo lectura): cuántas personas salen y qué campos trae cada respuesta (nombres y tipos, nunca nombres de personas ni correos). Va al principio
+    // del detalle: lo guardado se corta a los 30.000 caracteres y estas líneas quedaban al final, fuera.
+    ...LECTURAS_DEL_EQUIPO.map((nombre) => mirar(nombre, {}, [])),
   ]);
   const asesor = etiquetasDeAsesor(etiquetas).deAsesor.sort((a, b) => (b.chats ?? 0) - (a.chats ?? 0))[0];
   const conversacion = primeraConversacion(recientes) ?? undefined;
@@ -504,8 +507,6 @@ async function queEntrega(supabase: SupabaseClient, tiendaId: string, herramient
     mirar("ver_reparto_chats", {}, [], codigos),
     mirar("ver_reparto_de_un_chat", { conversacion }, ["conversacion"], codigos),
     mirar("ver_estado_venta_chat", { conversacion }, ["conversacion"], codigos),
-    // Actividad del equipo (2 ene 2027, solo lectura): cuántas personas salen y qué campos trae cada respuesta (nombres y tipos, nunca nombres de personas ni correos).
-    ...LECTURAS_DEL_EQUIPO.map((nombre) => mirar(nombre, {}, [])),
     remitentesDeMensajes(supabase, tiendaId, recientes, lineas),
     flujosDeLosChats(herramientas, mirar, recientes, lineas),
   ]);
