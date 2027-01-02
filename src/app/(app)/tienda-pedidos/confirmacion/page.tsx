@@ -16,6 +16,7 @@ import { periodoElegido, type PedidoFila } from "@/lib/tienda/datos";
 import { tiendasDeLaPersona } from "@/lib/tienda/acceso";
 import { fuenteFinanzas, pedidosDeTiendas } from "@/lib/tienda/datos-finanzas";
 import { diaPanama } from "@/lib/tienda/resumen";
+import { ExtensionesDelEquipo } from "@/components/extension/extensiones-del-equipo";
 import { ConfirmacionTienda } from "./confirmacion-tienda";
 
 export const metadata = { title: "Confirmación de tienda" };
@@ -86,6 +87,7 @@ export default async function ConfirmacionTiendaPage({ searchParams }: { searchP
       <EncabezadoPagina titulo="Confirmación" oculto>
         Los pedidos de las tiendas de {pais.nombre} por confirmar, esperando respuesta, confirmados y cancelados.
       </EncabezadoPagina>
+      <ExtensionesDelEquipo />
       {faltaMigracion ? (
         <FaltaMigracionTienda />
       ) : !tiendas.length ? (

@@ -25,6 +25,7 @@ import { pedidosEnServientrega } from "@/lib/tienda/en-servientrega-datos";
 import { ActualizarEstadosPedidos } from "./actualizar-estados";
 import { turnosDeHoy } from "@/lib/tienda/lecturas-siscore";
 import { PAIS_DE_DROP } from "@/lib/plataformas";
+import { ExtensionesDelEquipo } from "@/components/extension/extensiones-del-equipo";
 import { PedidosTienda } from "./pedidos-tienda";
 import { PreciosPorAprobar } from "@/components/tienda/precios-por-aprobar";
 
@@ -119,6 +120,7 @@ export default async function PedidosTiendaPage({ searchParams }: { searchParams
       <EncabezadoPagina titulo="Pedidos de tienda" oculto>
         Los pedidos de Shopify de las tiendas de {pais.nombre}. Llegan al instante al conectar cada tienda.
       </EncabezadoPagina>
+      <ExtensionesDelEquipo />
       {faltaMigracion ? (
         <FaltaMigracionTienda />
       ) : !tiendas.length ? (
