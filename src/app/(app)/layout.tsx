@@ -22,6 +22,7 @@ import { getDosPasos, getUsuarioActual, getUsuarioIdSesion, irADosPasosSiFalta, 
 import { espacioDeLaPeticion } from "@/lib/espacios/actual";
 import { marcaDe } from "@/lib/espacios/marca";
 import { MarcaEspacio } from "@/components/marca-espacio";
+import { EspacioDeLaPestana } from "@/components/espacio-de-la-pestana";
 import { aislamientoActivo } from "@/lib/espacios/constantes";
 import { AvisoDosPasos } from "@/components/cuenta/aviso-dos-pasos";
 import { getPaisActual } from "@/lib/pais";
@@ -133,6 +134,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   return (
     <ProveedorModulos modulos={usuario?.modulos ?? null}>
     <MarcaEspacio marca={marcaDe(await espacioDeLaPeticion())} />
+    {usuario?.espacio && <EspacioDeLaPestana id={usuario.espacio.id} nombre={usuario.espacio.nombre} />}
     <ProveedorPais codigo={paisActual.codigo}>
     <ProveedorEspacio listas={await listasDelEspacio()}>
     <ProveedorPendientesVivos>

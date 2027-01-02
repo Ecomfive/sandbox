@@ -1,8 +1,14 @@
 import { type NextRequest } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
+import { ESPACIO_COOKIE, aislamientoActivo } from "@/lib/espacios/constantes";
+import { rechazoPorPestana } from "@/lib/espacios/pagina";
 import { POLITICA_BASE, llevaPoliticaConNonce, nuevoNonce, politicaConNonce, scriptsEstrictos } from "@/lib/seguridad/cabeceras";
 
 export async function middleware(request: NextRequest) {
+  // Un pedido de una pestaña que quedó en otro espacio de trabajo no pasa (2 ene 2027).
+  const rechazo = aislamientoActivo() ? rechazoPorPestana(request.headers, request.cookies.get(ESPACIO_COOKIE)?.value) : null;
+  if (rechazo) return rechazo;
+
   if (!llevaPoliticaConNonce(request.nextUrl.pathname)) return await updateSession(request);
 
   // Política de contenido con un nonce por petición (auditoría de seguridad, 18 nov 2026): Next lee la política de la

@@ -17,5 +17,7 @@ export async function cargarPGlite(): Promise<any> {
     const f = join(dir, "dist/index.js");
     if (existsSync(f)) return (await import(pathToFileURL(f).href)).PGlite;
   }
+  // En GitHub la base de prueba es obligatoria: sin ella las pruebas de la separación FALLAN en vez de saltarse (las pruebas reconocen el otro mensaje para saltarse).
+  if (process.env.EXIGIR_BASE_DE_PRUEBA === "1") throw new Error("Falta la base de prueba: sin ella no se comprueba la separación entre espacios.");
   throw new Error("No encuentro PGlite. Instálalo aparte y pon PGLITE_DIR=<carpeta>/node_modules/@electric-sql/pglite");
 }

@@ -146,11 +146,11 @@ export async function crearServidor(base: DB & { transaction?: (f: (tx: DB) => P
         query: (sql, p) => { const tx = enCurso.getStore(); return tx ? tx.query(sql, p) : comoDueno((d) => d.query(sql, p)); },
         exec: (sql) => { const tx = enCurso.getStore(); return tx ? tx.exec(sql) : comoDueno((d) => d.exec(sql)); },
       };
-  const comoPeticion = <T,>(espacio: string | undefined, tarea: () => Promise<T>): Promise<T> =>
+  const comoPeticion = <T,>({ "x-espacio": espacio, "x-espacios-todos": todos }: http.IncomingHttpHeaders, tarea: () => Promise<T>): Promise<T> =>
     !opciones.espacios
       ? tarea()
       : (base.transaction!(async (tx) => {
-          const cabeceras = JSON.stringify(espacio ? { "x-espacio": espacio } : {}).replace(/'/g, "''");
+          const cabeceras = JSON.stringify({ "x-espacio": espacio, "x-espacios-todos": todos }).replace(/'/g, "''");
           await tx.exec(`set local session authorization authenticator; set local role service_role; select set_config('request.headers', '${cabeceras}', true); select espacio_pre_peticion()`);
           return enCurso.run(tx, tarea);
         }) as Promise<T>);
@@ -697,7 +697,7 @@ export async function crearServidor(base: DB & { transaction?: (f: (tx: DB) => P
       const conteo = /count=(exact|planned|estimated)/.test(prefer);
       const headers: Record<string, string> = { "content-type": "application/json" };
       let datos: unknown;
-      await comoPeticion(req.headers["x-espacio"] as string | undefined, async () => {
+      await comoPeticion(req.headers, async () => {
         if (recurso.startsWith("rpc/")) {
           let args: Record<string, unknown> = {};
           if (metodo === "GET" || metodo === "HEAD") {

@@ -20,13 +20,13 @@ const q = async (sql: string, p: unknown[] = []): Promise<any[]> => (await db.qu
 class Deshacer extends Error {}
 
 /** Una petición como las de PostgREST. `guardar` = se confirma; si no, se deshace al terminar. */
-async function peticion<T>(espacio: string | null, tarea: (c: (sql: string, p?: unknown[]) => Promise<{ rows: any[]; affectedRows: number }>) => Promise<T>, op: { rol?: string; guardar?: boolean } = {}): Promise<T> {
+async function peticion<T>(espacio: string | null | { todos: true }, tarea: (c: (sql: string, p?: unknown[]) => Promise<{ rows: any[]; affectedRows: number }>) => Promise<T>, op: { rol?: string; guardar?: boolean } = {}): Promise<T> {
   await db.exec("set session authorization authenticator");
   let salida!: T;
   try {
     await db.transaction(async (tx: any) => {
       await tx.exec(`set local role ${op.rol ?? "service_role"}`);
-      await tx.query("select set_config('request.headers', $1, true)", [JSON.stringify(espacio ? { "x-espacio": espacio } : {})]);
+      await tx.query("select set_config('request.headers', $1, true)", [JSON.stringify(!espacio ? {} : typeof espacio === "string" ? { "x-espacio": espacio } : { "x-espacios-todos": "1" })]);
       await tx.query("select espacio_pre_peticion()");
       salida = await tarea(async (sql, p = []) => tx.query(sql, p));
       if (!op.guardar) throw new Deshacer();
@@ -258,8 +258,28 @@ prueba("la cabecera solo vale con la llave de servicio, y una cabecera rara se r
   await assert.rejects(peticion("no-es-un-espacio", (c) => c(`select 1`)), /Espacio no válido/);
 });
 
-prueba("el espacio de una petición no se le queda a la siguiente, y sin cabecera todo sigue como hoy", async () => {
+prueba("EL CANDADO: sin decir el espacio (interruptor apagado, versión vieja, script) solo se ve y se toca el Espacio 1, y el de una petición no se le queda a la siguiente", async () => {
   await peticion(E2, (c) => c(`select 1`), { guardar: true });
   const r = await peticion(null, async (c) => (await c(`select current_user::text u, espacio_actual() e, (select count(distinct workspace_id)::int from fin_config) n`)).rows[0]);
-  assert.deepEqual(r, { u: "service_role", e: null, n: 2 });
+  assert.deepEqual(r, { u: "app_espacio", e: ESPACIO_1_ID, n: 1 });
+  const ajenas = await peticion(null, async (c) => {
+    const mal: string[] = [];
+    for (const t of sembradas) if ((await c(`select count(*)::int n from "${t}" where workspace_id <> $1`, [ESPACIO_1_ID])).rows[0].n) mal.push(t);
+    return mal;
+  });
+  assert.deepEqual(ajenas, []);
+  // Quien es solo de otro espacio no tiene ni perfil: el sistema no lo deja entrar. Quien es de Ecomfive entra como siempre.
+  const gente = await peticion(null, async (c) => (await c(`select id from perfiles where id = any($1) order by email`, [[SOLO_1, SOLO_2, EN_LOS_DOS]])).rows.map((p) => p.id));
+  assert.deepEqual(gente, [EN_LOS_DOS, SOLO_1]);
+});
+
+prueba("ver todos los espacios hay que pedirlo a propósito, y solo vale con la llave de servicio", async () => {
+  const r = await peticion({ todos: true }, async (c) => (await c(`select current_user::text u, (select count(distinct workspace_id)::int from fin_config) n`)).rows[0]);
+  assert.deepEqual(r, { u: "service_role", n: 2 });
+  await assert.rejects(peticion({ todos: true }, (c) => c(`select * from fin_config`), { rol: "anon" }), /permission denied/);
+});
+
+prueba("el tope de intentos de ingreso, que corre antes de saber quién es, sigue sirviendo sin espacio", async () => {
+  const contar = () => peticion(null, async (c) => (await c(`select * from limite_sumar('prueba-candado', 900, 1)`)).rows.length, { guardar: true });
+  assert.equal(await contar(), 1);
 });

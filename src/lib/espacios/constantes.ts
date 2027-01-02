@@ -8,7 +8,7 @@ export const ES_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 
 /**
  * ¿Está encendido el aislamiento por espacio en el servidor? Con `MULTIESPACIO_ACTIVO=1` toda consulta a una tabla con datos propios lleva el espacio de la
- * petición. Apagado (por defecto) la app se comporta exactamente como antes: es el interruptor para volver atrás sin tocar la base.
+ * petición. Apagado (por defecto) la app trabaja solo en el Espacio 1: con la migración 1281 lo hace cumplir la base, y quien es de otro espacio no entra.
  */
 export function aislamientoActivo(env: Record<string, string | undefined> = process.env): boolean {
   return env.MULTIESPACIO_ACTIVO === "1";
