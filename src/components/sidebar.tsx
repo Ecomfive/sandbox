@@ -352,7 +352,7 @@ function RielYPanel({
     <>
       <nav aria-label="Áreas del menú" className="m-1.5 flex w-20 shrink-0 flex-col items-center gap-1 rounded-2xl bg-riel px-1 py-2.5">
         <Link href="/" aria-label={principal ? "Ecomfive, ir al inicio" : "Ir al inicio"} className={`mb-2 flex h-9 w-full items-center justify-center rounded ${anilloRiel}`}>
-          <LogoEspacioActual tono="blanco" claseEcomfive="h-3 w-auto" claseX="h-7 w-auto" />
+          <LogoEspacioActual tono="blanco" claseEcomfive="h-3 w-auto" claseX="h-9 w-auto" />
         </Link>
         <div className="mb-1 w-full [&>span]:w-full">
         <Tooltip texto={panelOculto ? "Mostrar panel" : "Ocultar panel"}>
@@ -669,7 +669,7 @@ export function Sidebar({
         <div className="fixed inset-0 z-50 flex md:hidden">
           <div role="dialog" aria-modal="true" aria-label="Menú" className="flex w-72 max-w-[85vw] flex-col bg-card shadow-xl">
             <div className="flex items-center justify-between border-b border-border px-3 py-3">
-              <LogoEspacioActual tono="rojo" alt="Logo" claseEcomfive="h-5 w-auto" claseX="h-7 w-auto" />
+              <LogoEspacioActual tono="rojo" alt="Logo" claseEcomfive="h-5 w-auto" claseX="h-8 w-auto" />
               <button
                 type="button"
                 aria-label="Cerrar menú"
