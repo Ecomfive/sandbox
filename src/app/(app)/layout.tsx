@@ -20,6 +20,8 @@ import { ToastProvider } from "@/components/ui/toast";
 import { TransicionPagina } from "@/components/transicion-pagina";
 import { getDosPasos, getUsuarioActual, getUsuarioIdSesion, irADosPasosSiFalta, irAElegirContrasenaSiFalta, irSinPerfil } from "@/lib/auth";
 import { espacioDeLaPeticion } from "@/lib/espacios/actual";
+import { marcaDe } from "@/lib/espacios/marca";
+import { MarcaEspacio } from "@/components/marca-espacio";
 import { aislamientoActivo } from "@/lib/espacios/constantes";
 import { AvisoDosPasos } from "@/components/cuenta/aviso-dos-pasos";
 import { getPaisActual } from "@/lib/pais";
@@ -130,6 +132,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
 
   return (
     <ProveedorModulos modulos={usuario?.modulos ?? null}>
+    <MarcaEspacio marca={marcaDe(await espacioDeLaPeticion())} />
     <ProveedorPais codigo={paisActual.codigo}>
     <ProveedorEspacio listas={await listasDelEspacio()}>
     <ProveedorPendientesVivos>

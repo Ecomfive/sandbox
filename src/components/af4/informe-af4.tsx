@@ -22,8 +22,8 @@ function reglasImpresion(pie: string): string {
   .informe-af4 {
     --background: #ffffff; --foreground: #18181b; --card: #ffffff; --muted: #f4f3f7; --muted-foreground: #5a5a5a;
     --foreground-soft: #3f3f46; --border: #d9d9d9; --border-control: #8a8a8a; --success: #15803d; --warning: #b45309;
-    --destructive: #be123c; --accent: #efe8fb; --accent-foreground: #3b1d5a; --primario: #8a35c9;
-    --grafica-1: #52525b; --grafica-2: #8a35c9; --grafica-3: #0e7490; --grafica-4: #b45309; --grafica-5: #7c7c85;
+    --destructive: #be123c; --accent: var(--marca-papel); --accent-foreground: var(--marca-papel-texto); --primario: var(--marca-violeta);
+    --grafica-1: #52525b; --grafica-2: var(--marca-violeta); --grafica-3: #0e7490; --grafica-4: #b45309; --grafica-5: #7c7c85;
     color: var(--foreground); background: #ffffff; padding: 0 !important; max-width: none !important; gap: 7mm !important;
     -webkit-print-color-adjust: exact; print-color-adjust: exact;
   }

@@ -337,7 +337,7 @@ export function VistaScraping({
         </div>
         <div className="flex flex-wrap gap-2">
           {actualizar}
-          <Link href="/scraping-proveedores/proveedores" className={`inline-flex min-h-10 items-center rounded-lg bg-gradient-to-r from-primario to-[#6d28d9] px-4 text-sm font-semibold text-white hover:opacity-90 ${anilloFoco}`}>
+          <Link href="/scraping-proveedores/proveedores" className={`inline-flex min-h-10 items-center rounded-lg bg-gradient-to-r from-primario to-[var(--marca-hondo)] px-4 text-sm font-semibold text-white hover:opacity-90 ${anilloFoco}`}>
             Proveedores ({proveedores.length})
           </Link>
         </div>

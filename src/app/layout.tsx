@@ -3,6 +3,8 @@ import { Inter } from "next/font/google";
 import { headers } from "next/headers";
 import { SinRuedaEnNumeros } from "@/components/sin-rueda-en-numeros";
 import { VersionNueva } from "@/components/version-nueva";
+import { espacioDeLaPeticion } from "@/lib/espacios/actual";
+import { marcaDe } from "@/lib/espacios/marca";
 import { versionDelServidor } from "@/lib/version-nueva";
 import "./globals.css";
 
@@ -28,8 +30,10 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   // El nonce de la política de contenido que puso el middleware (auditoría de seguridad, 18 nov 2026): sin él el
   // navegador no corre este script. Leer la cabecera hace dinámicas todas las páginas (ya lo eran, salvo /login).
   const nonce = (await headers()).get("x-nonce") ?? undefined;
+  // El color del espacio (morado en Ecomfive, azul verdoso en los demás) va desde el primer pintado. `MarcaEspacio` lo mantiene al entrar y al salir.
+  const marca = marcaDe(await espacioDeLaPeticion().catch(() => null));
   return (
-    <html lang="es" className={`${inter.variable} h-full antialiased`}>
+    <html lang="es" data-marca={marca} suppressHydrationWarning className={`${inter.variable} h-full antialiased`}>
       <head>
         {/* Antes del primer pintado, para que no haya parpadeo claro->oscuro al cargar. El navegador esconde el nonce
             del DOM, de ahí `suppressHydrationWarning`. */}

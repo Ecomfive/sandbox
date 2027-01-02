@@ -23,7 +23,7 @@ export function EstiloPaquete({ papel, encabezado, pie }: { papel: Papel; encabe
   .paquete-bancario {
     --background: #ffffff; --foreground: #18181b; --card: #ffffff; --muted: #f4f3f7; --muted-foreground: #5a5a5a;
     --foreground-soft: #3f3f46; --border: #d9d9d9; --border-control: #8a8a8a; --success: #15803d; --warning: #b45309;
-    --destructive: #be123c; --accent: #efe8fb; --accent-foreground: #3b1d5a; --primario: #8a35c9;
+    --destructive: #be123c; --accent: var(--marca-papel); --accent-foreground: var(--marca-papel-texto); --primario: var(--marca-violeta);
     color: var(--foreground); background: #ffffff; padding: 0 !important; max-width: none !important; gap: 6mm !important;
     -webkit-print-color-adjust: exact; print-color-adjust: exact;
   }

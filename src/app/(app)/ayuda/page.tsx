@@ -42,10 +42,10 @@ export default async function AyudaPage() {
   const nombre = (usuario.nombre ?? usuario.email).split(/\s+/)[0];
 
   const recursos = [
-    { href: "/ayuda/universidad", titulo: "Universidad", texto: `${completados} de ${cursos.length} cursos completados`, Icono: UniversidadIcon, tono: "#8a35c9" },
-    { href: "/ayuda/guias", titulo: "Guías", texto: `${guias.length} guías de tus módulos`, Icono: AyudaIcon, tono: "#5f43d1" },
-    { href: "/ayuda/glosario", titulo: "Glosario", texto: `${ayuda.glosarioPara(usuario.modulos).length} términos explicados`, Icono: CatalogoIcon, tono: "#d74c81" },
-    { href: "/ayuda/manuales", titulo: "Manuales de proceso", texto: manuales === null ? "Próximamente" : `${manuales.length} manuales del equipo`, Icono: HistorialIcon, tono: "#b12a97" },
+    { href: "/ayuda/universidad", titulo: "Universidad", texto: `${completados} de ${cursos.length} cursos completados`, Icono: UniversidadIcon, tono: "var(--marca-violeta)" },
+    { href: "/ayuda/guias", titulo: "Guías", texto: `${guias.length} guías de tus módulos`, Icono: AyudaIcon, tono: "var(--marca-indigo)" },
+    { href: "/ayuda/glosario", titulo: "Glosario", texto: `${ayuda.glosarioPara(usuario.modulos).length} términos explicados`, Icono: CatalogoIcon, tono: "var(--marca-rosa)" },
+    { href: "/ayuda/manuales", titulo: "Manuales de proceso", texto: manuales === null ? "Próximamente" : `${manuales.length} manuales del equipo`, Icono: HistorialIcon, tono: "var(--marca-magenta)" },
   ];
 
   return (
@@ -91,7 +91,7 @@ export default async function AyudaPage() {
               return (
                 <li key={claveGuia(g)}>
                   <Link href={`/ayuda/guias/${claveGuia(g)}`} className={`flex h-full items-start gap-3 rounded-xl border border-border bg-card p-3 transition-colors hover:bg-muted ${anilloFoco}`}>
-                    <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: `${tono}1f`, color: tono }}>
+                    <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: `color-mix(in srgb, ${tono} 12%, transparent)`, color: tono }}>
                       <Icono className="h-4 w-4" />
                     </span>
                     <span className="flex min-w-0 flex-col">

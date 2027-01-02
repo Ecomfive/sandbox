@@ -44,9 +44,9 @@ const celda = "border-b border-border px-3.5 py-2 text-[13px] last:border-b-0";
  * en consulta en rosa, fallido en violeta suave y los otros estados en gris.
  */
 const COLOR = {
-  ganador: { backgroundImage: "linear-gradient(180deg, #b12a97, #5f43d1)" },
-  consulta: { backgroundImage: "linear-gradient(180deg, #e86a9a, #d74c81)" },
-  fallido: { backgroundImage: "linear-gradient(180deg, rgb(138 53 201 / 0.35), rgb(138 53 201 / 0.12))" },
+  ganador: { backgroundImage: "linear-gradient(180deg, var(--marca-magenta), var(--marca-indigo))" },
+  consulta: { backgroundImage: "linear-gradient(180deg, var(--marca-rosa-claro), var(--marca-rosa))" },
+  fallido: { backgroundImage: "linear-gradient(180deg, color-mix(in srgb, var(--marca-violeta) 35%, transparent), color-mix(in srgb, var(--marca-violeta) 12%, transparent))" },
 } as const;
 
 const th = "border-b border-border bg-muted px-3.5 py-2 text-left text-[11px] font-semibold tracking-[0.05em] text-muted-foreground uppercase";

@@ -49,7 +49,7 @@ export function Controles({ paises, pais, meses, mes }: { paises: Opcion[]; pais
               type="button"
               aria-pressed={pais === p.valor}
               onClick={() => pais !== p.valor && ir("pais", p.valor)}
-              className={`min-h-9 rounded-[7px] px-3 text-[13px] ${anilloFoco} ${pais === p.valor ? "bg-[#8a35c9] text-white" : "text-muted-foreground hover:text-foreground"}`}
+              className={`min-h-9 rounded-[7px] px-3 text-[13px] ${anilloFoco} ${pais === p.valor ? "bg-[var(--marca-violeta)] text-white" : "text-muted-foreground hover:text-foreground"}`}
             >
               {p.etiqueta}
             </button>

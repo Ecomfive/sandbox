@@ -13,9 +13,9 @@ import { TableroCompetencia, filasNuestras } from "./vista-competencia";
 import { useMonedaCompetencia } from "@/components/competencia/moneda-competencia";
 
 const ejes = { tick: { fontSize: 11, fill: "var(--muted-foreground)" }, axisLine: false, tickLine: false } as const;
-const estiloTooltip = { background: "var(--card)", border: "1px solid var(--border)", borderRadius: 10, fontSize: 12, boxShadow: "0 8px 24px -12px rgb(95 67 209 / 0.45)" };
+const estiloTooltip = { background: "var(--card)", border: "1px solid var(--border)", borderRadius: 10, fontSize: 12, boxShadow: "0 8px 24px -12px color-mix(in srgb, var(--marca-indigo) 45%, transparent)" };
 /** Los colores neón de los dashboards de Compras y Test productos. */
-const NEON = { rosa: "#d74c81", magenta: "#b12a97", violeta: "#8a35c9", indigo: "#5f43d1" } as const;
+const NEON = { rosa: "var(--marca-rosa)", magenta: "var(--marca-magenta)", violeta: "var(--marca-violeta)", indigo: "var(--marca-indigo)" } as const;
 function DegradadosNeon() {
   return (
     <defs>

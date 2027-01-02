@@ -71,6 +71,20 @@
   --meta-4: #e11d48;
   --meta-5: #1d4ed8;
   --meta-6: #4d7c0f;
+  /* Los tonos del neón sueltos (gráficas, ayuda, informes impresos). Un color de marca se usa por su variable, nunca escrito a mano: cada espacio
+     tiene los suyos (`data-marca` en `<html>`, `src/lib/espacios/marca.ts`; los de otro espacio, más abajo). */
+  --marca-rosa: #d74c81;
+  --marca-rosa-claro: #e86a9a;
+  --marca-magenta: #b12a97;
+  --marca-violeta: #8a35c9;
+  --marca-indigo: #5f43d1;
+  --marca-indigo-claro: #7b62e6;
+  --marca-azul: #325bba;
+  --marca-naranja: #e07a3a;
+  --marca-hondo: #6d28d9;
+  --marca-papel: #efe8fb;
+  --marca-papel-texto: #3b1d5a;
+  --marca-brillo: conic-gradient(from 200deg, #e07a3a, #d74c81, #b12a97, #7262ac, #325bba, #5b3fb0, #e07a3a);
 }
 
 @theme inline {
@@ -163,6 +177,51 @@
   --meta-4: #e8566f;
   --meta-5: #5a8fe8;
   --meta-6: #689f10;
+}
+
+/* El color de los espacios que no son Ecomfive: azul verdoso (1 ene 2027, pedido de Hernán para «Proveeduría X»). Solo cambia lo que en Ecomfive es morado o
+   rosa; los colores con significado (éxito, aviso, error) son los mismos. Texto blanco ≥ 4,5:1 sobre --primario y en todo el degradado, en los dos temas. */
+:root[data-marca="verdoso"] {
+  --muted: #f5f9fa;
+  --accent: #dff3f6;
+  --accent-hover: #cbe9ee;
+  --accent-foreground: #0b3d47;
+  --neon: linear-gradient(120deg, #0f766e 0%, #0b7285 50%, #1d5fa8 100%);
+  --neon-brillo: 0 6px 20px -6px rgb(11 114 133 / 0.6);
+  --primario: #0b7285;
+  --primario-suave: #e6f6f8;
+  --serie-sistema: #0b7285;
+  --serie-dropi: #c2620c;
+  --nivel-edicion: #0b7285;
+  --privado: #0b7285;
+  --sin-acceso: #c3cdd0;
+  --grafica-2: #0b7285;
+  --grafica-3: #4263c9;
+  --marca-rosa: #c2620c;
+  --marca-rosa-claro: #e39a4f;
+  --marca-magenta: #0f8794;
+  --marca-violeta: #0b7285;
+  --marca-indigo: #1d5fa8;
+  --marca-indigo-claro: #4b8bd0;
+  --marca-azul: #2f6f8f;
+  --marca-naranja: #0f766e;
+  --marca-hondo: #1d5fa8;
+  --marca-papel: #dff3f6;
+  --marca-papel-texto: #0b3d47;
+  --marca-brillo: conic-gradient(from 200deg, #2dd4bf, #14b8a6, #0e9aa7, #1d8fb8, #1d5fa8, #0b7285, #2dd4bf);
+}
+:root[data-theme="dark"][data-marca="verdoso"] {
+  --muted: #2a2a2e;
+  --accent: #173e47;
+  --accent-hover: #1d4c57;
+  --accent-foreground: #e0f7fb;
+  --primario: #0e8298;
+  --primario-suave: #12333b;
+  --serie-sistema: #22a7bf;
+  --serie-dropi: #d97706;
+  --sin-acceso: #4a4a52;
+  --grafica-2: #2bb3cb;
+  --grafica-3: #8aa4f0;
 }
 
 body {
@@ -440,11 +499,11 @@ table.tabla-datos :is(td, th).tabular-nums {
   background-image: var(--neon);
   pointer-events: none;
 }
-.graficas-neon .recharts-line path.recharts-curve[stroke="#d74c81"] {
-  filter: drop-shadow(0 0 3px rgb(215 76 129 / 0.7));
+.graficas-neon .recharts-line path.recharts-curve[stroke="var(--marca-rosa)"] {
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--marca-rosa) 70%, transparent));
 }
-.graficas-neon .recharts-line path.recharts-curve[stroke="#5f43d1"] {
-  filter: drop-shadow(0 0 3px rgb(95 67 209 / 0.7));
+.graficas-neon .recharts-line path.recharts-curve[stroke="var(--marca-indigo)"] {
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--marca-indigo) 70%, transparent));
 }
 
 /* El brillo del área elegida en el riel: un halo difuminado naranja, magenta, morado y azul detrás del ícono. */
@@ -452,7 +511,7 @@ table.tabla-datos :is(td, th).tabular-nums {
   position: absolute;
   inset: -9px;
   border-radius: 9999px;
-  background: conic-gradient(from 200deg, #e07a3a, #d74c81, #b12a97, #7262ac, #325bba, #5b3fb0, #e07a3a);
+  background: var(--marca-brillo);
   filter: blur(8px);
   opacity: 0.9;
   pointer-events: none;

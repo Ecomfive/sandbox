@@ -148,7 +148,7 @@ export function MiRuta({
                 {llamados < enRuta.length ? `Llamaste a ${llamados} de ${enRuta.length}: llama a tus clientes antes de salir` : `Llamaste a todos · ${esperan.length} te esperan`}
               </span>
             </span>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8a35c9" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--marca-violeta)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M9 18l6-6-6-6" />
             </svg>
           </Link>
@@ -174,7 +174,7 @@ export function MiRuta({
           <label htmlFor="buscar-pedido" className="sr-only">
             Buscar un pedido
           </label>
-          <svg className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8a35c9" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <svg className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--marca-violeta)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <circle cx="11" cy="11" r="7" />
             <path d="M20 20l-3.5-3.5" />
           </svg>

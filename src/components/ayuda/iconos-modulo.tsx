@@ -46,7 +46,7 @@ export const ICONO_MODULO: Record<string, Icono> = {
 };
 
 /** Colores de la paleta neón para las tarjetas de los módulos (uno por módulo, siempre el mismo). */
-const TONOS = ["#8a35c9", "#d74c81", "#5f43d1", "#b12a97", "#325bba", "#e07a3a"];
+const TONOS = ["violeta", "rosa", "indigo", "magenta", "azul", "naranja"].map((t) => `var(--marca-${t})`);
 export function tonoModulo(modulo: string): string {
   let h = 0;
   for (const c of modulo) h = (h * 31 + c.charCodeAt(0)) >>> 0;
