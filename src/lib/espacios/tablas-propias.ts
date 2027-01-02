@@ -54,6 +54,7 @@ export const TABLAS_PROPIAS: ReadonlySet<string> = new Set([
   "del_repartidores",
   "del_tiendas",
   "del_transportistas",
+  "desempeno_metas",
   "despacho_actividad",
   "despacho_cierres",
   "despacho_como_pagar",

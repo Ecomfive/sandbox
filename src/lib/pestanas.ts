@@ -10,6 +10,14 @@ export interface Pestana {
  * una es el título de su página. La primera es la página del módulo; las demás cuelgan de ella.
  */
 export const PESTANAS_POR_MODULO: Record<string, Pestana[]> = {
+  // Desempeño › Proveeduría (1 ene 2027, pedido de Hernán; prototipo aprobado): cada pestaña responde una pregunta. El tablero de antes es Ventas › Detalle por producto.
+  "/ventas-dropi": [
+    { etiqueta: "Resumen", href: "/ventas-dropi" },
+    { etiqueta: "Ventas", href: "/ventas-dropi/ventas" },
+    { etiqueta: "Inventario", href: "/ventas-dropi/inventario" },
+    { etiqueta: "Dropshippers", href: "/ventas-dropi/dropshippers" },
+    { etiqueta: "Dinero", href: "/ventas-dropi/dinero" },
+  ],
   // Gestión de tienda › Confirmación (16 nov 2026): la cola de confirmación y la confirmación con IA (analiza la dirección de lo confirmado; sus direcciones de ejemplo, palabras de zona e instrucciones son secciones de esa misma pestaña).
   // Gestión de tienda (17 nov 2026, pedido de Hernán: «que no esté todo repartido»): cada entrada del menú junta en pestañas lo que antes eran
   // módulos sueltos; cada pestaña sigue con su permiso (`PESTANAS_CON_MODULO` en nav-data) y se esconde a quien no lo tiene.
@@ -363,9 +371,9 @@ export const PESTANAS_POR_MODULO: Record<string, Pestana[]> = {
 
 /** Pestañas del módulo (vacío si no tiene subpáginas: entonces no se dibuja la franja). */
 /**
- * Lo elegido en la dirección que se conserva al cambiar de pestaña dentro de un módulo (7 dic 2026): en Anuncios Meta, la cuenta publicitaria y el periodo. Cambiar de sección no vuelve a «Todas».
+ * Lo elegido en la dirección que se conserva al cambiar de pestaña dentro de un módulo (7 dic 2026): en Anuncios Meta, la cuenta publicitaria y el periodo; en Proveeduría, el país y el mes. Cambiar de sección no vuelve a «Todas».
  */
-const SIGUEN_ENTRE_PESTANAS: Record<string, readonly string[]> = { "/anuncios-meta": ["cuenta", "periodo"], "/tienda-reporteria": ["tienda", "mes"] };
+const SIGUEN_ENTRE_PESTANAS: Record<string, readonly string[]> = { "/anuncios-meta": ["cuenta", "periodo"], "/tienda-reporteria": ["tienda", "mes"], "/ventas-dropi": ["pais", "mes"] };
 
 export const parametrosQueSiguen = (moduloHref: string | null | undefined): readonly string[] => SIGUEN_ENTRE_PESTANAS[moduloHref ?? ""] ?? [];
 

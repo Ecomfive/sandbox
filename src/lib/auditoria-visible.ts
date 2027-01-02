@@ -13,6 +13,7 @@ import type { Afinado } from "@/lib/permisos/afinado";
  */
 export const MODULO_DE_ENTIDAD: Record<string, string> = {
   wms_tienda_bodega: "inventario",
+  desempeno_metas: "ventas-dropi",
   fin_tiendas_cuentas: "tesoreria",
   jornada_asesores: "tienda-jornada",
   despacho_pedidos_inventario: "despacho-pedir-inventario",

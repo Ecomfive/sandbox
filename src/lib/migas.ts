@@ -39,6 +39,12 @@ const SUBPAGINAS_AYUDA: [string, string][] = [
 
 /** Subpáginas fijas de un módulo (no dinámicas): cuelgan de su módulo y llevan este nombre. */
 const SUBPAGINAS: Record<string, string> = {
+  // Desempeño › Proveeduría (1 ene 2027).
+  "/ventas-dropi/ventas": "Ventas",
+  "/ventas-dropi/ventas/detalle": "Detalle por producto",
+  "/ventas-dropi/inventario": "Inventario",
+  "/ventas-dropi/dropshippers": "Dropshippers",
+  "/ventas-dropi/dinero": "Dinero",
   // Gestión de tienda (17 nov 2026): lo que antes eran módulos sueltos ahora son pestañas de Pedidos, Envíos Delivery y Tiendas Shopify.
   "/tienda-pedidos/confirmacion": "Confirmación",
   "/tienda-pedidos/confirmacion/ia": "Confirmación con IA",

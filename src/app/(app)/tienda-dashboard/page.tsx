@@ -1,10 +1,13 @@
 import Link from "next/link";
-import { claseThLista, claseTdLista, MarcoTabla } from "@/components/panel/piezas-panel";
-import { AvisoConexion, BarraTienda, FaltaMigracionTienda, SinTiendas } from "@/components/tienda/barra-tienda";
+import { Columnas, Leyenda, Pila } from "@/components/desempeno/graficas";
+import { Cambio, Cifras, Tabla, Tarjeta } from "@/components/desempeno/piezas";
+import type { Tono } from "@/components/desempeno/tonos";
+import { AvisoConexion, BarraTienda, FaltaMigracionTienda, SinTiendas, rutaCon } from "@/components/tienda/barra-tienda";
+import { anilloFoco } from "@/components/ui/field";
 import { EncabezadoPagina } from "@/components/ui/encabezado-pagina";
 import { EstadoVacio } from "@/components/ui/estado-vacio";
 import { Pagina } from "@/components/ui/pagina";
-import { requireModulo } from "@/lib/auth";
+import { requirePanel } from "@/lib/auth";
 import { veCostosDeTienda } from "@/lib/permisos/costos-tienda";
 import { formatearMoneda } from "@/lib/formato";
 import { getPaisActual } from "@/lib/pais";
@@ -16,34 +19,41 @@ import { pedidosDeTiendas } from "@/lib/tienda/datos-finanzas";
 import { revisarSiHaceFalta } from "@/lib/tienda/conectar-shopify";
 import { vendidosDeFinanzas } from "@/lib/tienda/ordenes-finanzas";
 import { NOMBRE_FUENTE_COSTO, costosDeProductos, type CostoProducto } from "@/lib/tienda/costos";
-import { diaPanama, pedidosPorDia, productosVendidos, resumirPedidos, type LineaVendida } from "@/lib/tienda/resumen";
-import { TableroDashboard, type Tarjeta } from "./tablero-dashboard";
+import { parametrosPeriodo } from "@/lib/tienda/rango";
+import { diaPanama, productosVendidos, resumirPedidos, type EstadoPedido, type LineaVendida } from "@/lib/tienda/resumen";
+import { juntarDias, resumirTienda, type ResumenTienda } from "@/lib/tienda/tablero-tiendas";
+import { DetalleDesplegable } from "./detalle-desplegable";
 
 export const metadata = { title: "Dashboard de tienda" };
 
 export const dynamic = "force-dynamic";
 
-/** «▲ 18 % frente a los 30 días anteriores» (o en puntos para un porcentaje); null sin con qué comparar. */
-function frente(actual: number | null, antes: number | null, dias: number, puntos = false): string {
-  if (actual === null || antes === null || (!puntos && antes === 0)) return `sin datos de los ${dias} días anteriores`;
-  const d = puntos ? Math.round((actual - antes) * 10) / 10 : Math.round(((actual - antes) / antes) * 1000) / 10;
-  if (d === 0) return `igual que los ${dias} días anteriores`;
-  return `${d > 0 ? "▲" : "▼"} ${Math.abs(d).toLocaleString("es-PA")} ${puntos ? "pp" : "%"} frente a los ${dias} días anteriores`;
-}
+/** Cómo terminan los pedidos, de lo mejor a lo peor, en los pasos de un solo tono. */
+const ESTADOS: { id: EstadoPedido; etiqueta: string; tono: Tono }[] = [
+  { id: "entregado", etiqueta: "Entregado", tono: "fuerte" },
+  { id: "en_camino", etiqueta: "En camino", tono: "medio" },
+  { id: "confirmado", etiqueta: "Confirmado", tono: "suave" },
+  { id: "nuevo", etiqueta: "Por confirmar", tono: "claro" },
+  { id: "devuelto", etiqueta: "Devuelto", tono: "gris" },
+  { id: "cancelado", etiqueta: "Cancelado", tono: "linea" },
+];
 
 /**
  * Gestión de tienda › Dashboard (3 nov 2026): cómo van las tiendas del país en el periodo, frente al periodo anterior, como los dashboards de operación
  * y financiero de Mi Reto Digital: operación (pedidos, confirmación, entrega, cancelación, devolución), dinero contra entrega (facturado, recaudado,
  * por recaudar, devuelto, ticket), pedidos por día, avisos y lo vendido por producto nuestro.
+ * Desde el 1 ene 2027 (pedido de Hernán; prototipo aprobado) es el único tablero de tiendas: «Todas las tiendas» trae también la comparación que estaba en
+ * «Tablero de tiendas» (`/tienda-tablero`, que ahora trae aquí). La comparación la ve quien tiene el módulo `tienda-tablero` y nunca una persona con tiendas limitadas.
  */
 export default async function DashboardTiendaPage({ searchParams }: { searchParams: Promise<{ [k: string]: string | string[] | undefined }> }) {
-  const usuario = await requireModulo("tienda-dashboard");
+  const usuario = await requirePanel("/tienda-dashboard", "tienda-dashboard");
   const sp = await searchParams;
   const supabase = createServiceClient();
   const pais = await getPaisActual(supabase);
   // Solo las tiendas de la persona (17 nov 2026: quien tiene tiendas limitadas, como la gente de Nuvo, ve solo las suyas y nunca «Todas»).
   const { tiendas, tienda, limitado, faltaMigracion } = await tiendasDeLaPersona(supabase, pais.id, sp.tienda);
-  const sinCostos = limitado || !veCostosDeTienda(usuario);
+  // Quien solo tiene «Comparar tiendas» no veía costos en el tablero anterior: aquí tampoco.
+  const sinCostos = limitado || !veCostosDeTienda(usuario) || !usuario.modulos.includes("tienda-dashboard");
   const eleccion = periodoElegido(sp);
   const miradas = tienda ? [tienda] : tiendas;
   // La revisión de Shopify (por si se perdió algún aviso), después de mostrar la página y como mucho cada 10 minutos.
@@ -92,41 +102,29 @@ export default async function DashboardTiendaPage({ searchParams }: { searchPara
   ]);
   const skuDe = new Map((skus ?? []).map((s) => [s.id as string, s as { codigo: string; nombre: string }]));
 
-  // La gráfica empieza en el primer día con pedidos (con «Todo» no se dibujan años vacíos).
-  const primerDia = actuales.reduce<string | null>((m, p) => (m === null || diaPanama(p.creado) < m ? diaPanama(p.creado) : m), null);
-  const dias = pedidosPorDia(actuales, primerDia && primerDia > desde ? primerDia : desde, hasta);
-  const max = Math.max(1, ...dias.map((d) => d.pedidos));
+  // Cada tienda del mismo periodo (las cifras de arriba son su suma). Con «Todo», las gráficas empiezan en el primer día con pedidos.
+  const primerDia = todos.reduce<string | null>((m, p) => {
+    const d = diaPanama(p.creado);
+    return d >= desde && d <= hasta && (m === null || d < m) ? d : m;
+  }, null);
+  const resumenes: ResumenTienda[] = miradas.map((t) => resumirTienda({ id: t.id, nombre: t.nombre }, todos.filter((p) => p.tiendaId === t.id), desde, hasta, primerDia ?? desde));
+  const conPedidos = resumenes.filter((t) => t.actual.pedidos > 0);
+  const graficas = conPedidos.map((t) => ({ t, ...juntarDias(t.dias) }));
+  const maximo = Math.max(1, ...graficas.flatMap((g) => g.puntos.map((x) => x.pedidos)));
+  const comparar = !tienda && !limitado && tiendas.length > 1 && usuario.modulos.includes("tienda-tablero");
+  const deFechas = parametrosPeriodo(periodo.id === "rango" ? { tipo: "rango", desde: periodo.desde, hasta: periodo.hasta } : { tipo: "atajo", id: periodo.id });
   const dinero = (n: number | null) => (n === null ? "—" : formatearMoneda(n, pais.codigo));
   const pct = (n: number | null) => (n === null ? "—" : `${n.toLocaleString("es-PA")} %`);
+  const entero = (n: number) => n.toLocaleString("es-PA");
   const sinVincular = variantes.filter((v) => !v.skuMaestroId && !v.noFisico && v.activa).length;
   // Con una foto de Finanzas, «hace más de un día» se cuenta desde el cierre de su último día, no desde hoy.
   const soloFinanzas = miradas.every((t) => fuente.unidadDe.has(t.id) && t.estado !== "conectada");
   const viejosSinConfirmar = sinConfirmarDesde(actuales, 24, soloFinanzas ? referencia.getTime() + 7 * 3_600_000 : Date.now());
-  const conectadas = miradas.filter((t) => t.estado === "conectada").length;
-
-  const operacion: Tarjeta[] = [
-    { titulo: "Pedidos", valor: r.pedidos.toLocaleString("es-PA"), detalle: frente(r.pedidos, a.pedidos, periodo.dias), icono: "pedido", color: "violeta" },
-    { titulo: "Confirmación", valor: pct(r.confirmacion), detalle: frente(r.confirmacion, a.confirmacion, periodo.dias, true), icono: "check", color: "azul" },
-    { titulo: "Entrega", valor: pct(r.entrega), detalle: "de lo que salió", icono: "envio", color: "verde" },
-    { titulo: "Cancelación", valor: pct(r.cancelacion), detalle: frente(r.cancelacion, a.cancelacion, periodo.dias, true), icono: "cerrar", color: "rojo" },
-    { titulo: "Devolución", valor: pct(r.devolucion), detalle: frente(r.devolucion, a.devolucion, periodo.dias, true), icono: "deshacer", color: "rojo" },
-    { titulo: "Unid. por pedido", valor: r.unidadesPorPedido === null ? "—" : r.unidadesPorPedido.toLocaleString("es-PA"), detalle: "unidades de cada pedido", icono: "inventario", color: "violeta" },
-  ];
-  const plata: Tarjeta[] = [
-    { titulo: "Facturado", valor: dinero(r.facturado), detalle: frente(r.facturado, a.facturado, periodo.dias), icono: "ventas", color: "violeta" },
-    { titulo: "Recaudado", valor: dinero(r.recaudado), detalle: "entregado y cobrado", icono: "wallet", color: "verde" },
-    { titulo: "Por recaudar", valor: dinero(r.porRecaudar), detalle: "en camino, contra entrega", icono: "envio", color: "ambar" },
-    { titulo: "Devuelto", valor: dinero(r.devueltoMonto), detalle: "no se cobró", icono: "deshacer", color: "rojo" },
-    { titulo: "Ticket promedio", valor: dinero(r.ticketPromedio), detalle: "por pedido no cancelado", icono: "pedido", color: "azul" },
-  ];
-  const avisos: Tarjeta[] = [
-    { titulo: "SKU sin vincular", valor: String(sinVincular), detalle: "variantes de Shopify sin producto nuestro", icono: "alerta", color: "ambar", punto: sinVincular ? "aviso" : undefined, href: "/tienda-tiendas/productos" },
-    { titulo: "Sin confirmar +24 h", valor: String(viejosSinConfirmar), detalle: "pedidos que esperan desde ayer", icono: "alerta", color: "rojo", punto: viejosSinConfirmar ? "peligro" : undefined, href: "/tienda-pedidos" },
-    { titulo: "Tiendas conectadas", valor: `${conectadas} de ${miradas.length}`, detalle: "solo lectura", icono: "check", color: "verde", href: "/tienda-tiendas" },
-  ];
+  const frente = `frente a los ${periodo.dias} días anteriores`;
+  const enlace = `rounded text-primario underline underline-offset-2 ${anilloFoco}`;
 
   return (
-    <Pagina ancho="ancha" className="flex flex-col gap-6">
+    <Pagina ancho="ancha" className="flex flex-col gap-3.5">
       <EncabezadoPagina titulo="Dashboard de tienda" oculto>
         Cómo van las tiendas de {pais.nombre} en el periodo, frente al periodo anterior.
       </EncabezadoPagina>
@@ -138,100 +136,158 @@ export default async function DashboardTiendaPage({ searchParams }: { searchPara
         <>
           <BarraTienda ruta="/tienda-dashboard" tiendas={tiendas} tiendaId={tienda?.id ?? null} periodo={periodo} sinTodas={limitado} />
           <AvisoConexion tiendas={miradas} finanzas={fuente} />
-          <TableroDashboard etiqueta="Operación" titulo="Operación" tarjetas={operacion} />
-          <TableroDashboard etiqueta="Dinero" titulo="Dinero (contra entrega)" tarjetas={plata} />
-          <TableroDashboard etiqueta="Avisos" titulo="Avisos" tarjetas={avisos} />
-
-          <section aria-labelledby="t-dia" className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5">
-            <h2 id="t-dia" className="m-0 text-[15px] font-semibold">
-              Pedidos por día
-            </h2>
-            {!r.pedidos ? (
+          <Cifras
+            cifras={[
+              { titulo: "Pedidos", valor: entero(r.pedidos), detalle: <><Cambio actual={r.pedidos} antes={a.pedidos} /> {frente}{r.unidadesPorPedido !== null && ` · ${r.unidadesPorPedido.toLocaleString("es-PA")} unidades por pedido`}</> },
+              { titulo: "Facturado", valor: dinero(r.facturado), detalle: <><Cambio actual={r.facturado} antes={a.facturado} /> sin cancelados · ticket de {dinero(r.ticketPromedio)}</> },
+              { titulo: "Recaudado", valor: dinero(r.recaudado), detalle: "entregado y cobrado" },
+              { titulo: "Por recaudar", valor: dinero(r.porRecaudar), detalle: "en camino, contra entrega" },
+              {
+                titulo: "Confirmación",
+                valor: pct(r.confirmacion),
+                detalle: viejosSinConfirmar ? (
+                  <Link href="/tienda-pedidos" className={enlace}>
+                    {entero(viejosSinConfirmar)} {viejosSinConfirmar === 1 ? "espera" : "esperan"} hace más de 24 horas
+                  </Link>
+                ) : (
+                  "de los pedidos"
+                ),
+              },
+              { titulo: "Entrega", valor: pct(r.entrega), detalle: "de lo que salió" },
+              { titulo: "Cancelación", valor: pct(r.cancelacion), detalle: a.cancelacion === null ? "de los pedidos" : `antes, ${pct(a.cancelacion)}` },
+              { titulo: "Devuelto", valor: dinero(r.devueltoMonto), detalle: r.devolucion === null ? "no se cobró" : `no se cobró · ${pct(r.devolucion)} de los pedidos` },
+            ]}
+          />
+          {comparar && (
+            <Tarjeta titulo="Comparar tiendas" nota="Pulsa una tienda para verla sola" sinMargen>
+              <Tabla
+                etiqueta="Comparar tiendas"
+                vacio="Sin tiendas que comparar."
+                columnas={[{ titulo: "Tienda" }, { titulo: "Pedidos", derecha: true }, { titulo: "Cambio", derecha: true }, { titulo: "Facturado", derecha: true }, { titulo: "Ticket", derecha: true }, { titulo: "Confirmación", derecha: true }, { titulo: "Entrega", derecha: true }, { titulo: "Cancelación", derecha: true }, { titulo: "Por confirmar", derecha: true }]}
+                filas={[...resumenes]
+                  .sort((x, y) => y.actual.facturado - x.actual.facturado)
+                  .map((t) => ({
+                    clave: t.id,
+                    celdas: [
+                      <Link key="t" href={rutaCon("/tienda-dashboard", { ...deFechas, tienda: t.id })} className={`inline-flex min-h-8 items-center ${enlace} font-semibold no-underline hover:underline`}>
+                        {t.nombre}
+                      </Link>,
+                      entero(t.actual.pedidos),
+                      <Cambio key="c" actual={t.actual.pedidos} antes={t.anterior.pedidos} />,
+                      dinero(t.actual.facturado),
+                      dinero(t.actual.ticketPromedio),
+                      pct(t.actual.confirmacion),
+                      pct(t.actual.entrega),
+                      pct(t.actual.cancelacion),
+                      entero(t.porConfirmar),
+                    ],
+                  }))}
+              />
+            </Tarjeta>
+          )}
+          {!conPedidos.length ? (
+            <div className="rounded-[10px] border border-border bg-card">
               <EstadoVacio mensaje="Sin pedidos en el periodo." />
-            ) : (
-              <>
-                <div role="img" aria-label={`Pedidos por día, ${periodo.etiqueta.toLowerCase()}: entre ${Math.min(...dias.map((d) => d.pedidos))} y ${max} por día`} className="flex h-48 items-end gap-1 border-b border-border">
-                  {dias.map((d) => (
-                    <div key={d.dia} title={`${d.dia}: ${d.pedidos}`} className="min-w-0 flex-1 rounded-t bg-primario" style={{ height: `${Math.max(2, Math.round((d.pedidos / max) * 100))}%` }} />
+            </div>
+          ) : (
+            <>
+              <Tarjeta titulo="Cómo terminan los pedidos" nota={`De cada 100 pedidos, ${periodo.etiqueta.toLowerCase()}`}>
+                <div className="flex flex-col gap-2.5">
+                  {conPedidos.map((t) => (
+                    <div key={t.id}>
+                      <div className="mb-1 text-[13px]">{t.nombre}</div>
+                      <Pila
+                        etiqueta={`Estados de ${t.nombre}`}
+                        partes={ESTADOS.map((e) => {
+                          const n = t.actual.porEstado[e.id];
+                          return { etiqueta: e.etiqueta, valor: n, tono: e.tono, texto: `${t.nombre}, ${e.etiqueta.toLowerCase()}: ${entero(n)} (${Math.round((n / t.actual.pedidos) * 100)} %)` };
+                        })}
+                      />
+                    </div>
                   ))}
                 </div>
-                <div className="flex justify-between text-xs text-muted-foreground">
-                  <span>{dias[0]?.dia}</span>
-                  <span>{dias.at(-1)?.dia}</span>
+                <Leyenda partes={ESTADOS} />
+              </Tarjeta>
+              <Tarjeta titulo={`Pedidos por ${graficas[0].paso}`} nota={graficas.length > 1 ? "Misma escala en todas" : undefined}>
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(230px,1fr))] gap-5">
+                  {graficas.map(({ t, puntos }) => (
+                    <div key={t.id} className="min-w-0">
+                      <b className="text-[13px] font-semibold">{t.nombre}</b>
+                      <Columnas
+                        alto={graficas.length > 1 ? 90 : 150}
+                        maximo={maximo}
+                        etiqueta={`Pedidos de ${t.nombre}`}
+                        datos={puntos.map((x) => ({ valores: [x.pedidos], texto: `${t.nombre}, ${x.etiqueta}: ${entero(x.pedidos)} ${x.pedidos === 1 ? "pedido" : "pedidos"}` }))}
+                        eje={[puntos[0].corta, puntos.at(-1)!.corta]}
+                      />
+                    </div>
+                  ))}
                 </div>
-              </>
-            )}
-          </section>
+              </Tarjeta>
+            </>
+          )}
 
           <section aria-labelledby="t-vend" className="flex flex-col gap-3">
-            <h2 id="t-vend" className="m-0 text-[15px] font-semibold">
-              Productos vendidos
-            </h2>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+              <h2 id="t-vend" className="m-0 text-sm font-semibold">
+                Productos vendidos
+              </h2>
+              {sinVincular > 0 && (
+                <Link href="/tienda-tiendas/productos" className={`text-[13px] ${enlace}`}>
+                  {entero(sinVincular)} {sinVincular === 1 ? "variante" : "variantes"} de Shopify sin producto nuestro
+                </Link>
+              )}
+            </div>
             {!vendidos.length ? (
               <div className="rounded-[10px] border border-border bg-card">
                 <EstadoVacio mensaje="Lo vendido por producto aparece aquí con los pedidos de la tienda." />
               </div>
             ) : (
-              <MarcoTabla ariaLabel="Productos vendidos">
-                <table className="w-full border-collapse">
-                  <thead>
-                    <tr>
-                      <th scope="col" className={claseThLista}>Producto nuestro</th>
-                      <th scope="col" className={claseThLista}>SKU</th>
-                      <th scope="col" className={`${claseThLista} text-right`}>Unidades</th>
-                      <th scope="col" className={`${claseThLista} text-right`}>Pedidos</th>
-                      <th scope="col" className={`${claseThLista} text-right`}>Ingreso</th>
-                      <th scope="col" className={`${claseThLista} text-right`}>% del total</th>
-                      {!sinCostos && <th scope="col" className={`${claseThLista} text-right`}>Costo</th>}
-                      {!sinCostos && <th scope="col" className={`${claseThLista} text-right`}>Margen</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {vendidos.map((v) => {
-                      const s = v.skuId ? skuDe.get(v.skuId) : undefined;
-                      return (
-                        <tr key={v.skuId ?? `t:${v.titulo ?? "sin"}`}>
-                          <td className={claseTdLista}>
-                            {s ? (
-                              s.nombre
-                            ) : v.titulo ? (
-                              <span className="flex max-w-[34rem] items-baseline gap-1.5" title={v.titulo}>
-                                <span className="truncate">{v.titulo}</span>
-                                <span className="shrink-0 text-xs text-muted-foreground">· sin vincular</span>
-                              </span>
-                            ) : (
-                              <Link href="/tienda-tiendas/productos" className="text-warning underline underline-offset-2">
-                                Sin vincular
-                              </Link>
-                            )}
-                          </td>
-                          <td className={`${claseTdLista} font-mono text-xs`}>{s?.codigo ?? "—"}</td>
-                          <td className={`${claseTdLista} text-right tabular-nums`}>{v.unidades.toLocaleString("es-PA")}</td>
-                          <td className={`${claseTdLista} text-right tabular-nums`}>{v.pedidos.toLocaleString("es-PA")}</td>
-                          <td className={`${claseTdLista} text-right tabular-nums`}>{dinero(v.ingreso)}</td>
-                          <td className={`${claseTdLista} text-right tabular-nums`}>{pct(v.porcentaje)}</td>
-                          {!sinCostos && (() => {
-                            const c = v.skuId ? costos.get(v.skuId) : undefined;
-                            const costo = c ? c.costo * v.unidades : null;
-                            return (
-                              <>
-                                <td className={`${claseTdLista} text-right tabular-nums`} title={c ? `${dinero(c.costo)} por unidad · ${NOMBRE_FUENTE_COSTO[c.fuente]}` : undefined}>
-                                  {costo === null ? "—" : dinero(costo)}
-                                </td>
-                                <td className={`${claseTdLista} text-right tabular-nums`}>
-                                  {costo === null ? "—" : `${dinero(v.ingreso - costo)}${v.ingreso > 0 ? ` · ${Math.round(((v.ingreso - costo) / v.ingreso) * 100)} %` : ""}`}
-                                </td>
-                              </>
-                            );
-                          })()}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </MarcoTabla>
+              <div className="rounded-[10px] border border-border bg-card">
+                <Tabla
+                  etiqueta="Productos vendidos"
+                  vacio=""
+                  columnas={[{ titulo: "Producto nuestro" }, { titulo: "SKU" }, { titulo: "Unidades", derecha: true }, { titulo: "Pedidos", derecha: true }, { titulo: "Ingreso", derecha: true }, { titulo: "% del total", derecha: true }, ...(sinCostos ? [] : [{ titulo: "Costo", derecha: true }, { titulo: "Margen", derecha: true }])]}
+                  filas={vendidos.map((v) => {
+                    const s = v.skuId ? skuDe.get(v.skuId) : undefined;
+                    const c = v.skuId ? costos.get(v.skuId) : undefined;
+                    const costo = c ? c.costo * v.unidades : null;
+                    return {
+                      clave: v.skuId ?? `t:${v.titulo ?? "sin"}`,
+                      celdas: [
+                        s ? (
+                          s.nombre
+                        ) : v.titulo ? (
+                          <span key="n" className="flex max-w-[34rem] items-baseline gap-1.5" title={v.titulo}>
+                            <span className="truncate">{v.titulo}</span>
+                            <span className="shrink-0 text-xs text-muted-foreground">· sin vincular</span>
+                          </span>
+                        ) : (
+                          <Link key="n" href="/tienda-tiendas/productos" className="text-warning underline underline-offset-2">
+                            Sin vincular
+                          </Link>
+                        ),
+                        <span key="s" className="font-mono text-xs">{s?.codigo ?? "—"}</span>,
+                        entero(v.unidades),
+                        entero(v.pedidos),
+                        dinero(v.ingreso),
+                        pct(v.porcentaje),
+                        ...(sinCostos
+                          ? []
+                          : [
+                              <span key="c" title={c ? `${dinero(c.costo)} por unidad · ${NOMBRE_FUENTE_COSTO[c.fuente]}` : undefined}>{dinero(costo)}</span>,
+                              costo === null ? "—" : `${dinero(v.ingreso - costo)}${v.ingreso > 0 ? ` · ${Math.round(((v.ingreso - costo) / v.ingreso) * 100)} %` : ""}`,
+                            ]),
+                      ],
+                    };
+                  })}
+                />
+              </div>
             )}
           </section>
+          {tienda && !limitado && r.pedidos > 0 && ["tienda-pedidos", "tienda-tablero"].some((m) => usuario.modulos.includes(m)) && (
+            <DetalleDesplegable key={tienda.id} tienda={{ id: tienda.id, nombre: tienda.nombre }} href={rutaCon("/tienda-pedidos", { ...deFechas, tienda: tienda.id })} />
+          )}
         </>
       )}
     </Pagina>

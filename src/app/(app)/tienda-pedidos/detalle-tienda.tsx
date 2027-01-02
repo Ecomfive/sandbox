@@ -8,10 +8,9 @@ import { EstadoVacio } from "@/components/ui/estado-vacio";
 import { Skeleton } from "@/components/ui/skeleton";
 import { anilloFoco } from "@/components/ui/field";
 import type { FilaProducto } from "@/lib/tienda/detalle-tienda";
-import type { ResumenTienda } from "@/lib/tienda/tablero-tiendas";
 import { obtenerDetalleTienda, type DetalleTienda } from "./tablero-actions";
 
-// El detalle que se despliega al hacer clic en la tarjeta de una tienda (18 nov 2026, pedido de Hernán): entregados (con quién lo registra), confirmados y
+// El detalle de una tienda en el Dashboard de tienda (18 nov 2026, pedido de Hernán): entregados (con quién lo registra), confirmados y
 // lo mismo por producto, para ver cuál rinde mejor y cuál peor. Las cuentas están en `src/lib/tienda/detalle-tienda.ts`; los datos, en `tablero-actions.ts`.
 
 const entero = (n: number) => n.toLocaleString("es-PA", { maximumFractionDigits: 0 });
@@ -76,7 +75,7 @@ function Extremo({ titulo, fila, valor }: { titulo: string; fila: FilaProducto |
   );
 }
 
-export function DetalleTiendaPanel({ tienda, href, cerrar }: { tienda: ResumenTienda; href: string; cerrar: () => void }) {
+export function DetalleTiendaPanel({ tienda, href, cerrar }: { tienda: { id: string; nombre: string }; href: string; cerrar: () => void }) {
   const sp = useSearchParams();
   const periodo = { periodo: sp.get("periodo") ?? undefined, desde: sp.get("desde") ?? undefined, hasta: sp.get("hasta") ?? undefined };
   const claveParams = `${periodo.periodo}|${periodo.desde}|${periodo.hasta}`;
@@ -116,7 +115,6 @@ export function DetalleTiendaPanel({ tienda, href, cerrar }: { tienda: ResumenTi
     <section id="detalle-tienda" aria-label={`Detalle de ${tienda.nombre}`} className="mt-2.5 rounded-xl border border-primario/40 bg-card p-3.5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 className="m-0 inline-flex items-center gap-1.5 text-sm font-semibold">
-          <span aria-hidden="true" className="h-2.5 w-2.5 rounded-[2px]" style={{ background: tienda.color }} />
           {tienda.nombre}
           {r && !("error" in r) && (
             <span className="font-normal text-muted-foreground">

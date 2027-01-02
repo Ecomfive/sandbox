@@ -37,7 +37,7 @@ export const maxDuration = 120;
 /**
  * Gestión de tienda › Pedidos (3 nov 2026): los pedidos de Shopify de las tiendas del país (todas o una), del periodo elegido, con el tablero de
  * estados arriba, como la pantalla de pedidos de Mi Reto Digital. Llegan de Shopify al conectar cada tienda (solo lectura); hasta entonces está vacía.
- * Desde el 20 nov 2026 (pedido de Hernán) no hay «Todas las tiendas»: ese tablero pasó a Desempeño › Tablero de tiendas (`/tienda-tablero`, Admin y CEO) y aquí
+ * Desde el 20 nov 2026 (pedido de Hernán) no hay «Todas las tiendas»: ese tablero pasó a Desempeño y hoy es «Todas las tiendas» del Dashboard de tienda y aquí
  * se abre la primera tienda. Al lado de las tiendas, «Asesores» (`/tienda-pedidos/asesores`) para quien tiene ese permiso (la encargada de atención).
  */
 export default async function PedidosTiendaPage({ searchParams }: { searchParams: Promise<{ [k: string]: string | string[] | undefined }> }) {

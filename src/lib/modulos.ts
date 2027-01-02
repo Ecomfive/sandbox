@@ -5,7 +5,7 @@ export interface Modulo {
 
 export const MODULOS: Modulo[] = [
   { clave: "dashboard", etiqueta: "Dashboard operativo" },
-  { clave: "ventas-dropi", etiqueta: "Ventas Proveeduría" },
+  { clave: "ventas-dropi", etiqueta: "Proveeduría (Desempeño)" },
   { clave: "inventario", etiqueta: "Inventario" },
   { clave: "alertas", etiqueta: "Alertas de inventario" },
   { clave: "pedidos-dropi", etiqueta: "Reportería Dropi" },
@@ -66,7 +66,7 @@ export const MODULOS: Modulo[] = [
   { clave: "prepublicacion", etiqueta: "Prepublicación (WMS)" },
   { clave: "uso-sistema", etiqueta: "Uso del sistema (Gestión de IDs Dropi)" },
   { clave: "tienda-dashboard", etiqueta: "Dashboard de tienda (Gestión de tienda)" },
-  { clave: "tienda-tablero", etiqueta: "Tablero de tiendas (Desempeño)" },
+  { clave: "tienda-tablero", etiqueta: "Comparar tiendas (Dashboard de tienda)" },
   { clave: "tienda-asesores", etiqueta: "Asesores de tienda (Pedidos de tienda)" },
   { clave: "tienda-jornada", etiqueta: "Jornada de asesores (Pedidos de tienda)" },
   { clave: "tienda-pedidos", etiqueta: "Pedidos de tienda (Gestión de tienda)" },

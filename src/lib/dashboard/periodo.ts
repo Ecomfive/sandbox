@@ -121,9 +121,3 @@ export function diasDelPeriodo(desde: string, hasta: string): string[] {
   }
   return dias;
 }
-
-export function calcularDelta(actual: number, comparacion: number | null): number | null {
-  if (comparacion === null) return null;
-  if (comparacion === 0) return actual === 0 ? 0 : null;
-  return ((actual - comparacion) / comparacion) * 100;
-}

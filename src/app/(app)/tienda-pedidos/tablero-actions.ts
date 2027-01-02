@@ -22,8 +22,8 @@ export interface DetalleTienda {
 }
 
 /**
- * El detalle de una tienda para el tablero de «Todas las tiendas» (18 nov 2026, pedido de Hernán): entregados (y quién lo registra), confirmados y lo mismo
- * por producto, del periodo elegido. Se pide al hacer clic en la tarjeta (leer las líneas de miles de pedidos en cada carga haría lenta la página).
+ * El detalle de una tienda para el Dashboard de tienda (18 nov 2026, pedido de Hernán): entregados (y quién lo registra), confirmados y lo mismo
+ * por producto, del periodo elegido. Se pide al abrirlo (leer las líneas de miles de pedidos en cada carga haría lenta la página).
  * Solo lee, y solo tiendas que la persona puede ver.
  */
 export async function obtenerDetalleTienda(tiendaId: string, sp: { periodo?: string; desde?: string; hasta?: string }): Promise<DetalleTienda | { error: string }> {

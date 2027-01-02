@@ -24,9 +24,9 @@ export const AREAS_ACCESO: AreaAcceso[] = [
     color: "#5f43d1",
     modulos: [
       { clave: "dashboard", etiqueta: "Hoy" },
-      { clave: "ventas-dropi", etiqueta: "Ventas Proveeduría" },
+      { clave: "ventas-dropi", etiqueta: "Proveeduría" },
       { clave: "tienda-dashboard", etiqueta: "Dashboard de tienda" },
-      { clave: "tienda-tablero", etiqueta: "Tablero de tiendas" },
+      { clave: "tienda-tablero", etiqueta: "Comparar tiendas" },
       { clave: "notificaciones", etiqueta: "Centro de notificaciones" },
     ],
   },

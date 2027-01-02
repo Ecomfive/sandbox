@@ -448,7 +448,9 @@ export async function requirePanel(href: string, clave: string): Promise<Usuario
   if (!usuario) return irSinPerfil();
   if (usuario.modulos.includes(clave)) return usuario;
   const otra = primeraPestanaPermitida(usuario.modulos, href);
-  if (otra && otra !== href) redirect(otra);
+  // La misma página también se abre con otro de sus módulos (Dashboard de tienda con «Comparar tiendas», 1 ene 2027).
+  if (otra === href) return usuario;
+  if (otra) redirect(otra);
   return irAlInicio(usuario, clave);
 }
 

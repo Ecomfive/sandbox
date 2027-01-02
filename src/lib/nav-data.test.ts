@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { FRENTES, agruparPaginas, colapsarGestionDeIds, construirAreas, encontrarSeccionActiva, moduloDeHref, paginaInicialDe, pestanasSinModulo, primeraPestanaPermitida, puedeAbrirPagina } from "./nav-data";
-import { PESTANAS_POR_MODULO } from "./pestanas";
+import { PESTANAS_POR_MODULO, hrefDePestana } from "./pestanas";
 import { ICONOS_PAGINA } from "./nav-icons";
 
 // Se corre con: npm run test:seguridad (incluye estas pruebas del menú)
@@ -199,7 +199,7 @@ test("Gestión de IDs es una sola entrada del menú que sigue a la plataforma el
 });
 
 test("Gestión de tienda: entradas con pestañas, cada pestaña con su permiso", () => {
-  const tienda = areas.flatMap((a) => a.items).filter((i) => i.frente === "tienda" && i.href !== "/tienda-dashboard" && i.href !== "/tienda-tablero").map((i) => i.href);
+  const tienda = areas.flatMap((a) => a.items).filter((i) => i.frente === "tienda" && i.href !== "/tienda-dashboard").map((i) => i.href);
   assert.deepEqual(tienda.filter((h) => h !== "/tienda-reporteria" && h !== "/anuncios-meta" && h !== "/generador-videos"), ["/tienda-tiendas", "/inventario-despacho", "/tienda-pedidos", "/despacho-ciudad", "/despacho"]);
   // Solo Devoluciones: ve «Envíos Delivery», entra directo a su pestaña y no ve las otras.
   const solo = ["despacho-devoluciones"];
@@ -229,10 +229,18 @@ test("Envíos Delivery y el inventario de despacho van aparte (25 nov 2026)", ()
   assert.equal(moduloDeHref("/inventario-despacho"), "despacho-cuanto-hay");
 });
 
-test("Tablero de tiendas (Desempeño) pide su propio permiso", () => {
-  assert.equal(puedeAbrirPagina(["tienda-pedidos"], "/tienda-tablero"), false);
-  assert.equal(puedeAbrirPagina(["tienda-tablero"], "/tienda-tablero"), true);
-  assert.equal(encontrarSeccionActiva("/tienda-tablero", areas), "Desempeño");
+test("Dashboard de tienda es el único tablero de tiendas: también lo abre quien solo puede comparar (1 ene 2027)", () => {
+  assert.equal(puedeAbrirPagina(["tienda-pedidos"], "/tienda-dashboard"), false);
+  assert.equal(puedeAbrirPagina(["tienda-tablero"], "/tienda-dashboard"), true);
+  assert.equal(primeraPestanaPermitida(["tienda-tablero"], "/tienda-dashboard"), "/tienda-dashboard");
+  assert.ok(!areas.flatMap((a) => a.items).some((i) => i.href === "/tienda-tablero"));
+});
+
+test("Proveeduría: cinco pestañas que conservan el país y el mes", () => {
+  assert.deepEqual(PESTANAS_POR_MODULO["/ventas-dropi"].map((p) => p.etiqueta), ["Resumen", "Ventas", "Inventario", "Dropshippers", "Dinero"]);
+  assert.equal(hrefDePestana("/ventas-dropi/dinero", "/ventas-dropi", new URLSearchParams("pais=CR&mes=2026-12&ver=drop")), "/ventas-dropi/dinero?pais=CR&mes=2026-12");
+  // Ya no depende de que haya Dropi en el país de la barra: el país se elige en la propia página.
+  assert.ok(!areas.flatMap((a) => a.items).find((i) => i.href === "/ventas-dropi")?.dropi);
 });
 
 test("Operación se reparte en grupos por tipo de trabajo (22 dic 2026; clientes de fulfillment, 24 dic)", () => {

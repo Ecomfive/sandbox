@@ -62,10 +62,8 @@ const AREAS: NavSection[] = [
     frentes: true,
     items: [
       { label: "Hoy", href: "/", frente: "proveeduria" },
-      { label: "Ventas Proveeduría", href: "/ventas-dropi", dropi: true, frente: "proveeduria" },
+      { label: "Proveeduría", href: "/ventas-dropi", frente: "proveeduria" },
       { label: "Dashboard de tienda", href: "/tienda-dashboard", frente: "tienda" },
-      // El tablero que compara las tiendas (20 nov 2026): antes era «Todas las tiendas» en Pedidos de tienda; ahora es de Admin y CEO.
-      { label: "Tablero de tiendas", href: "/tienda-tablero", frente: "tienda" },
     ],
   },
   // El recorrido de un producto antes de comprarse, en orden: de dónde sale (Fuentes), qué se elige (Selección), cómo se
@@ -296,6 +294,11 @@ const MODULO_DE_ENTRADA: Record<string, string> = { "/inventario-despacho": "des
  * La entrada sale en el menú si la persona tiene cualquiera de ellos, y la lleva a la primera pestaña que puede abrir.
  */
 export const PESTANAS_CON_MODULO: Record<string, { href: string; modulo: string }[]> = {
+  // El único tablero de tiendas (1 ene 2027): también lo abre quien solo tiene el permiso de comparar (el antiguo «Tablero de tiendas»).
+  "/tienda-dashboard": [
+    { href: "/tienda-dashboard", modulo: "tienda-dashboard" },
+    { href: "/tienda-dashboard", modulo: "tienda-tablero" },
+  ],
   // Cobros de tiendas (26 dic 2026): quien solo concilia las tiendas no ve las demás cuentas ni las importa.
   "/conciliacion-bancaria": [
     { href: "/conciliacion-bancaria", modulo: "conciliacion-bancaria" },

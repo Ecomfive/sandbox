@@ -248,7 +248,7 @@ export function VistaGanadores({ ganadores: leidos, puedeSeleccion, puedeMarcar 
       <p className="nota">
         <b>«Ventas»</b> es lo que bajó el stock en Dropi en 7 días, como lo calcula Tu Winner; en verde, los días en que el proveedor reabasteció. <b>«Salto de stock»</b>: casi todo salió en un solo día, así que puede ser un ajuste de su
         inventario y no ventas. <b>«Nosotros»</b> son nuestras
-        ventas del mismo producto en Ventas Proveeduría esa semana. <b>«Test»</b> es nuestro resultado en Test productos (winner, falló, testeando). Lo que ya tenemos (en Producto, comprado, publicado o testeado) no se vuelve a testear: aunque no tenga stock. «Por revisar» son los que se parecen a algo nuestro y hay que mirar antes: si ya lo trajimos, «Ya lo compramos» lo deja en verde como «Ya comprado». Los candidatos son los que no tenemos, y «A Selección» los manda a evaluar. Costa
+        ventas del mismo producto en Proveeduría esa semana. <b>«Test»</b> es nuestro resultado en Test productos (winner, falló, testeando). Lo que ya tenemos (en Producto, comprado, publicado o testeado) no se vuelve a testear: aunque no tenga stock. «Por revisar» son los que se parecen a algo nuestro y hay que mirar antes: si ya lo trajimos, «Ya lo compramos» lo deja en verde como «Ya comprado». Los candidatos son los que no tenemos, y «A Selección» los manda a evaluar. Costa
         Rica no está en Tu Winner.
       </p>
     </section>

@@ -27,6 +27,7 @@ export const UNICAS_POR_ESPACIO: Readonly<Record<string, readonly (readonly stri
   del_repartidores: [["clave"]],
   del_tiendas: [["etiqueta"]],
   del_transportistas: [["transportista"]],
+  desempeno_metas: [["pais_id","mes"]],
   despacho_cierres: [["courier","dia"]],
   despacho_pedidos_inventario: [["numero"]],
   despacho_repartidores: [["usuario_id"]],
