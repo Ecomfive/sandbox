@@ -1,7 +1,10 @@
 /* eslint-disable @next/next/no-img-element -- el logo del papel: una imagen fija que debe salir tal cual al imprimir */
+import { LogoEspacio } from "@/components/logo-espacio";
 import { BotonImprimir } from "./boton-imprimir";
 
 export interface DatosPapelRemision {
+  /** Si es de Ecomfive: lleva su logo; en otro espacio, el suyo. */
+  principal: boolean;
   numero: string;
   fecha: string;
   desde: string;
@@ -50,7 +53,7 @@ export function PapelRemision({ d }: { d: DatosPapelRemision }) {
             <td className="p-0">
             <main className="flex w-full flex-col gap-6 bg-white p-10 shadow print:p-0 print:shadow-none">
               <header className="flex items-start justify-between gap-6 border-b-2 border-black pb-4">
-                <img src="/brand/ecomfive-negro.png" alt="Ecomfive" className="h-9 w-auto" />
+                {d.principal ? <img src="/brand/ecomfive-negro.png" alt="Ecomfive" className="h-9 w-auto" /> : <LogoEspacio principal={false} tono="negro" claseEcomfive="" claseX="h-12 w-auto" />}
                 <div className="text-right">
                   <h1 className="m-0 text-2xl font-bold tracking-tight">Remisión {d.numero}</h1>
                   <p className="m-0 text-sm">{d.fecha}</p>

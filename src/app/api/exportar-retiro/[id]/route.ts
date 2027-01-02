@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getUsuarioActual } from "@/lib/auth";
+import { esEspacioPrincipal } from "@/lib/espacios/registro";
 import { cargarFicha } from "@/lib/retiros/ficha-datos";
 import { fichaACsv, nombreArchivo } from "@/lib/retiros/ficha";
 import { fichaAPdf } from "@/lib/retiros/ficha-pdf";
@@ -29,7 +30,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   let cuerpo: BodyInit;
   let tipo: string;
   if (formato === "pdf") {
-    cuerpo = aArrayBuffer(await fichaAPdf(ficha));
+    cuerpo = aArrayBuffer(await fichaAPdf(ficha, await esEspacioPrincipal()));
     tipo = "application/pdf";
   } else if (formato === "xlsx") {
     cuerpo = aArrayBuffer(fichaAXlsx(ficha));

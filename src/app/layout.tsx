@@ -3,8 +3,7 @@ import { Inter } from "next/font/google";
 import { headers } from "next/headers";
 import { SinRuedaEnNumeros } from "@/components/sin-rueda-en-numeros";
 import { VersionNueva } from "@/components/version-nueva";
-import { espacioDeLaPeticion } from "@/lib/espacios/actual";
-import { marcaDe } from "@/lib/espacios/marca";
+import { identidadDelEspacio } from "@/lib/espacios/identidad";
 import { versionDelServidor } from "@/lib/version-nueva";
 import "./globals.css";
 
@@ -13,11 +12,19 @@ const inter = Inter({
   subsets: ["latin"],
 });
 
-export const metadata: Metadata = {
-  // Cada página pone su nombre («Retiros») y la plantilla le agrega el del producto: «Retiros · Ecomfive».
-  title: { default: "Ecomfive Business OS", template: "%s · Ecomfive" },
-  description: "Gestión operativa, financiera y de inteligencia competitiva de Ecomfive por país y plataforma",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const { marca, nombre } = await identidadDelEspacio();
+  const icono = marca ? "icono-x" : "icono-ecomfive";
+  return {
+    // Cada página pone su nombre («Retiros») y la plantilla le agrega el del espacio: «Retiros · Ecomfive».
+    title: { default: marca ? nombre : "Ecomfive Business OS", template: `%s · ${nombre}` },
+    description: `Gestión operativa, financiera y de inteligencia competitiva${marca ? "" : " de Ecomfive"} por país y plataforma`,
+    icons: {
+      icon: { url: `/brand/${icono}.png`, sizes: "512x512", type: "image/png" },
+      apple: { url: `/brand/${icono}-apple.png`, sizes: "180x180", type: "image/png" },
+    },
+  };
+}
 
 const SCRIPT_TEMA = `
 try {
@@ -31,7 +38,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   // navegador no corre este script. Leer la cabecera hace dinámicas todas las páginas (ya lo eran, salvo /login).
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   // El color del espacio (morado en Ecomfive, azul verdoso en los demás) va desde el primer pintado. `MarcaEspacio` lo mantiene al entrar y al salir.
-  const marca = marcaDe(await espacioDeLaPeticion().catch(() => null));
+  const { marca } = await identidadDelEspacio();
   return (
     <html lang="es" data-marca={marca} suppressHydrationWarning className={`${inter.variable} h-full antialiased`}>
       <head>

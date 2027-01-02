@@ -6,7 +6,7 @@
 //   node scripts/generar-iconos-fuentes.mjs
 //
 // Salida: public/pwa/icon-192.png, icon-512.png (rojo con esquinas redondeadas), icon-maskable-512.png (a sangre, para el recorte
-// circular de Android), src/app/apple-icon.png (180, a sangre; iOS lo redondea) y src/app/icon.png (pestaña del navegador: solo la «E»,
+// circular de Android), public/brand/icono-ecomfive-apple.png (180, a sangre; iOS lo redondea) y public/brand/icono-ecomfive.png (pestaña del navegador: solo la «E»,
 // que se lee mejor a 16 px).
 import sharp from "sharp";
 import { mkdirSync } from "node:fs";
@@ -73,4 +73,4 @@ async function guardar(ruta, opciones, lado) {
 await guardar(join(raiz, "public/pwa/icon-512.png"), { redondeo: 112, conVisor: true }, 512);
 await guardar(join(raiz, "public/pwa/icon-192.png"), { redondeo: 112, conVisor: true }, 192);
 await guardar(join(raiz, "public/pwa/icon-maskable-512.png"), { redondeo: 0, conVisor: true }, 512);
-// El favicon (src/app/icon.png y apple-icon.png) ya no sale de aquí: lo dibuja scripts/generar-favicon.mjs (la E con su línea en L).
+// El favicon (public/brand/icono-ecomfive.png y apple-icon.png) ya no sale de aquí: lo dibuja scripts/generar-favicon.mjs (la E con su línea en L).

@@ -1,5 +1,5 @@
-import Image from "next/image";
 import type { ReactNode } from "react";
+import { LogoEspacioActual } from "@/components/logo-espacio-actual";
 
 // Piezas de un informe ejecutivo imprimible del Portal AF4 360° (el Informe mensual; sirven para otro informe que se
 // imprima o se guarde en PDF): la portada, las secciones numeradas y las reglas de impresión. En pantalla la portada no
@@ -68,7 +68,7 @@ export function PortadaInformeAF4({
   return (
     <div aria-hidden="true" className="hidden min-h-[257mm] flex-col justify-between break-after-page print:flex">
       <div className="flex items-center justify-between border-b border-border pb-5">
-        <Image src="/brand/ecomfive-negro.png" alt="" width={161} height={44} className="h-7 w-auto" priority={false} />
+        <LogoEspacioActual tono="negro" claseEcomfive="h-7 w-auto" claseX="h-10 w-auto" />
         <p className="text-[10pt] font-semibold tracking-[0.02em] text-foreground-soft">Portal AF4 360°</p>
       </div>
 

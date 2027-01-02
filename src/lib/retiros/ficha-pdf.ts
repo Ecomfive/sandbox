@@ -1,5 +1,6 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type RGB } from "pdf-lib";
 import { formatearFecha, formatearMoneda } from "@/lib/formato";
+import { X_BANDA, X_BRAZOS } from "@/lib/espacios/logo-x";
 import { LOGO_ECOMFIVE_ALTO, LOGO_ECOMFIVE_ANCHO, LOGO_ECOMFIVE_PNG_BASE64 } from "./logo-ecomfive";
 import { destinoCompleto, estadoDropiCompleto, generadoTexto, numeroRetiro, type FichaRetiro } from "./ficha";
 
@@ -53,15 +54,17 @@ function partir(texto: string, fuente: PDFFont, tam: number, ancho: number): str
 }
 
 /** PDF de una página en formato factura: encabezado con logo, datos, detalle de montos y notas. */
-export async function fichaAPdf(ficha: FichaRetiro): Promise<Uint8Array> {
+export async function fichaAPdf(ficha: FichaRetiro, principal = true): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle(`Ficha de retiro ${numeroRetiro(ficha.correlativo)}`);
-  doc.setAuthor("Ecomfive");
-  doc.setCreator("Ecomfive Business OS");
+  if (principal) {
+    doc.setAuthor("Ecomfive");
+    doc.setCreator("Ecomfive Business OS");
+  }
   const pagina = doc.addPage([ANCHO_PAGINA, ALTO_PAGINA]);
   const normal = await doc.embedFont(StandardFonts.Helvetica);
   const negrita = await doc.embedFont(StandardFonts.HelveticaBold);
-  const logo = await doc.embedPng(LOGO_ECOMFIVE_PNG_BASE64);
+  const logo = principal ? await doc.embedPng(LOGO_ECOMFIVE_PNG_BASE64) : null;
 
   const dinero = (valor: number) => textoSeguro(formatearMoneda(valor, ficha.codigoPais));
   const derecha = ANCHO_PAGINA - MARGEN;
@@ -95,7 +98,13 @@ export async function fichaAPdf(ficha: FichaRetiro): Promise<Uint8Array> {
   let y = ALTO_PAGINA - MARGEN;
   const anchoLogo = 132;
   const altoLogo = (anchoLogo * LOGO_ECOMFIVE_ALTO) / LOGO_ECOMFIVE_ANCHO;
-  pagina.drawImage(logo, { x: MARGEN, y: y - altoLogo, width: anchoLogo, height: altoLogo });
+  if (logo) pagina.drawImage(logo, { x: MARGEN, y: y - altoLogo, width: anchoLogo, height: altoLogo });
+  else {
+    // La X de los otros espacios: ocupa el mismo alto que el logo de Ecomfive (su dibujo empieza en 6, 8 de una cuadrícula de 64).
+    const escala = altoLogo / 48;
+    pagina.drawSvgPath(X_BANDA, { x: MARGEN - 6 * escala, y: y + 8 * escala, scale: escala, color: TEXTO });
+    pagina.drawSvgPath(X_BRAZOS, { x: MARGEN - 6 * escala, y: y + 8 * escala, scale: escala, color: GRIS });
+  }
   texto("FICHA DE RETIRO", derecha, y - 8, { fuente: negrita, tam: 8.5, color: GRIS, alinear: "der" });
   texto(numeroRetiro(ficha.correlativo), derecha, y - 34, { fuente: negrita, tam: 26, alinear: "der" });
   y -= altoLogo + 24;
@@ -193,7 +202,7 @@ export async function fichaAPdf(ficha: FichaRetiro): Promise<Uint8Array> {
   // Pie
   linea(MARGEN + 22);
   texto(`Generado el ${generadoTexto(ficha)} por ${ficha.generadoPor}`, MARGEN, MARGEN + 6, { tam: 8, color: GRIS });
-  texto("Ecomfive Business OS", derecha, MARGEN + 6, { tam: 8, color: GRIS, alinear: "der" });
+  if (principal) texto("Ecomfive Business OS", derecha, MARGEN + 6, { tam: 8, color: GRIS, alinear: "der" });
 
   return doc.save();
 }

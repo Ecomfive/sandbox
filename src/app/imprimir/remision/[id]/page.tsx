@@ -4,6 +4,7 @@ import { puedeVerBodega } from "@/lib/seguridad/pais-acceso";
 import { createServiceClient } from "@/lib/supabase/server";
 import { numeroRemision } from "@/lib/wms/remision";
 import { textoCajasEnviadas } from "@/lib/wms/cajas";
+import { esEspacioPrincipal } from "@/lib/espacios/registro";
 import { PapelRemision } from "./papel-remision";
 
 export const metadata = { title: "Remisión" };
@@ -39,6 +40,7 @@ export default async function RemisionImprimirPage({ params }: { params: Promise
   return (
     <PapelRemision
       d={{
+        principal: await esEspacioPrincipal(),
         numero: numeroRemision(r.numero as number),
         fecha,
         desde: origen?.nombre ?? "—",

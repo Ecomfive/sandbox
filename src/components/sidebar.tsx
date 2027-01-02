@@ -2,11 +2,12 @@
 
 import { PanelAyuda } from "@/components/ayuda/panel-ayuda";
 import { Fragment, Suspense, use, useState, useSyncExternalStore, type ReactNode } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { almacen } from "@/components/tabla/almacen";
 import { ContadorMenu, ContadorSobreIcono } from "@/components/sidebar-contador";
+import { useListasEspacio } from "@/components/espacio-contexto";
+import { LogoEspacioActual } from "@/components/logo-espacio-actual";
 import { FavoritoToggle } from "@/components/favorito-toggle";
 import { anilloFoco } from "@/components/ui/field";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -301,7 +302,8 @@ function RielYPanel({
   verActualizaciones: boolean;
   /** «Actualizar datos» (19 nov 2026): para quien ve alguna de sus fuentes. */
   verDatos: boolean;
-}) {
+}) {  const { principal } = useListasEspacio();
+
   const pathname = usePathname();
   const visibles = areasVisibles(areas, modulosPermitidos);
   const limitado = tieneAccesoLimitado(areas, modulosPermitidos);
@@ -349,8 +351,8 @@ function RielYPanel({
   return (
     <>
       <nav aria-label="Áreas del menú" className="m-1.5 flex w-20 shrink-0 flex-col items-center gap-1 rounded-2xl bg-riel px-1 py-2.5">
-        <Link href="/" aria-label="Ecomfive, ir al inicio" className={`mb-2 flex h-9 w-full items-center justify-center rounded ${anilloRiel}`}>
-          <Image src="/brand/ecomfive-blanco.png" alt="" width={161} height={44} className="h-3 w-auto" />
+        <Link href="/" aria-label={principal ? "Ecomfive, ir al inicio" : "Ir al inicio"} className={`mb-2 flex h-9 w-full items-center justify-center rounded ${anilloRiel}`}>
+          <LogoEspacioActual tono="blanco" claseEcomfive="h-3 w-auto" claseX="h-7 w-auto" />
         </Link>
         <div className="mb-1 w-full [&>span]:w-full">
         <Tooltip texto={panelOculto ? "Mostrar panel" : "Ocultar panel"}>
@@ -667,7 +669,7 @@ export function Sidebar({
         <div className="fixed inset-0 z-50 flex md:hidden">
           <div role="dialog" aria-modal="true" aria-label="Menú" className="flex w-72 max-w-[85vw] flex-col bg-card shadow-xl">
             <div className="flex items-center justify-between border-b border-border px-3 py-3">
-              <Image src="/brand/ecomfive-rojo.png" alt="Ecomfive" width={161} height={44} className="h-5 w-auto" />
+              <LogoEspacioActual tono="rojo" alt="Logo" claseEcomfive="h-5 w-auto" claseX="h-7 w-auto" />
               <button
                 type="button"
                 aria-label="Cerrar menú"
