@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { nombraAlPrincipal, sinNombresDelPrincipal, vecesQueNombra } from "./nombres-principal";
+import { SERVICIOS_CONEXION } from "./catalogo-conexiones";
 import { LISTAS_PRINCIPAL, listaDeNombres } from "./listas";
 import { ayudaSinPrincipal } from "../ayuda/ayuda-sin-principal";
 import { GLOSARIO, GUIAS, NOVEDADES } from "../ayuda/contenido";
@@ -16,6 +17,10 @@ test("reconoce los nombres con tildes y mayúsculas, y no las direcciones, las c
   for (const t of ["la tienda Kenku", "KENKU PAN", "María José revisa", "maria jose", "«Clicksi»", "Ortoped&Co", "se lo pide a Yiletsi."]) assert.ok(nombraAlPrincipal(t), t);
   for (const t of ["/compras/tablero-chin", "SHOPIFY_KENKU_DOMINIO", "Droplatam", "China", "Ecomfive", "un cliente francisco", "hernández"]) assert.ok(!nombraAlPrincipal(t), t);
   assert.deepEqual(vecesQueNombra("Kenku y Nuvo").map((v) => v.nombre), ["Kenku", "Nuvo"]);
+});
+
+test("Conexiones de un espacio nuevo no nombra a las tiendas del Espacio 1", () => {
+  for (const c of SERVICIOS_CONEXION) assert.deepEqual(vecesQueNombra(JSON.stringify(c)).map((v) => v.nombre), [], c.clave);
 });
 
 test("quita solo la frase que nombra", () => {

@@ -73,7 +73,7 @@ export const SERVICIOS_CONEXION: readonly ServicioConexion[] = [
   {
     clave: "lilibot",
     nombre: "Lilibot",
-    para: "El chat de Oferta VE y los precios de sus productos en el bot. Por ahora solo consulta.",
+    para: "El chat de una tienda de Venezuela y los precios de sus productos en el bot. Por ahora solo consulta.",
     campos: [{ variable: "LILIBOT_API_TOKEN", etiqueta: "Token de la API", formato: "clave" }],
     hosts: ["lilibot.co"],
   },

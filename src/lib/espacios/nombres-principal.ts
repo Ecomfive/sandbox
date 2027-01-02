@@ -2,7 +2,7 @@
 // información del Espacio 1: tampoco debe leer con qué tiendas trabaja ni quién trabaja ahí. Lógica pura: también la usa la prueba de los dos espacios.
 // «Dropi», «Droplatam», «Effi» y «Drop» son plataformas de cualquiera y «Ecomfive» es la marca del programa: esas se quedan.
 const NOMBRES =
-  "Kenku|Nuvo|Nubo|Ofert?fy|Offerfy|ClickS[iy]|Cobrevida|Calzados O|Oceans|Ortoped\\S*|Amena|Mar[ií]a Jos[eé]|Majo|Alcides|Dinora|Yanixia|Beatriz|Wilmer|Francis|Yiletsi|Jhokser|Hern[aá]n|Jorge|Andreina|Nicole|[ÁA]ngeles|Ricardo|Deimibel|July Calle|An[ií]bal P[eé]rez|Andr[eé]s [ÁA]lvarez|Yoselyn|Gilberto|Chin|Mi Reto Digital|Plaza 100|Oficina Anc[oó]n|Wao Ofertas";
+  "Oferta VE|Kenku|Nuvo|Nubo|Ofert?fy|Offerfy|ClickS[iy]|Cobrevida|Calzados O|Oceans|Ortoped\\S*|Amena|Mar[ií]a Jos[eé]|Majo|Alcides|Dinora|Yanixia|Beatriz|Wilmer|Francis|Yiletsi|Jhokser|Hern[aá]n|Jorge|Andreina|Nicole|[ÁA]ngeles|Ricardo|Deimibel|July Calle|An[ií]bal P[eé]rez|Andr[eé]s [ÁA]lvarez|Yoselyn|Gilberto|Chin|Mi Reto Digital|Plaza 100|Oficina Anc[oó]n|Wao Ofertas";
 
 // `\b` no entiende las tildes: los bordes van a mano. Sin borde por «-», «/» y «_», que son direcciones y claves del programa («/compras/tablero-chin»).
 const crear = (banderas: string) => new RegExp(`(?<![\\p{L}\\p{N}_/-])(?:${NOMBRES})(?![\\p{L}\\p{N}_-])`, `u${banderas}`);

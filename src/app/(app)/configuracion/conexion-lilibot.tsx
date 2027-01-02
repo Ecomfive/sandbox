@@ -33,7 +33,7 @@ export function ConexionLilibot({ hayToken, puedeEscribir }: { hayToken: boolean
     <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
-          <p className="text-sm">API de Lilibot (chat de Oferta VE): lee los campos «Producto NN» del bot con su precio en bolívares y calcula cuánto serían con la tasa del BCV de hoy.</p>
+          <p className="text-sm">API de Lilibot (el chat de la tienda de Venezuela): lee los campos «Producto NN» del bot con su precio en bolívares y calcula cuánto serían con la tasa del BCV de hoy.</p>
           <p className="text-xs text-muted-foreground">{hayToken ? "El token está guardado en el servidor." : "Falta el token: variable LILIBOT_API_TOKEN en Vercel."} Solo calcula: no cambia ningún precio.</p>
         </div>
         <div className="flex flex-wrap gap-2">
