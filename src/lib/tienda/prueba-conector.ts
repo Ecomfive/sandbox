@@ -26,6 +26,11 @@ export const funcionesDePedidos = (nombres: readonly string[]) => nombres.filter
  * medir el tiempo y las acciones en iComfly sin depender de la extensión). Solo los nombres, nunca datos; hasta 40.
  */
 export const FUNCIONES_DE_ACTIVIDAD = /usuario|equipo|agente|asesor|miembro|staff|productividad|rendimiento|desempe|conectad|actividad|analitic|analytic/i;
+/**
+ * Las tres funciones de solo lectura del conector que «Probar» llama para ver cómo viene la actividad del equipo (2 ene 2027): quiénes están conectados ahora, el resumen del equipo y la
+ * asistencia de hoy. Ninguna lleva parámetros obligatorios. **Nunca se llama una que escribe** (marcar entrada o salida, registrar un pago, incluir en el reparto, configurar intervalos).
+ */
+export const LECTURAS_DEL_EQUIPO = ["empleados_conectados", "stats_equipo", "asistencia_equipo_hoy"] as const;
 export const funcionesDeActividad = (nombres: readonly string[]) => nombres.filter((n) => FUNCIONES_DE_ACTIVIDAD.test(n)).slice(0, 40);
 
 /** Sin números largos, correos ni enlaces. */

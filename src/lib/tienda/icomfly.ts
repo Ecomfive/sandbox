@@ -22,7 +22,7 @@ import { conversacionesParaMirar, formaDe, primeraConversacion } from "./forma-c
 import { idsDeFlujos, textosDeFlujo } from "./flujos-icomfly";
 import { resumenDeLogs } from "./ia-icomfly";
 import { resumenDeSaldo } from "./saldo-deepseek";
-import { argumentosPara, canalesYNumeros, detalleDeParametros, codigosDe, cruceRemitenteTipo, detalleSinNumero, etiquetasDeAsesor, mensajesRepetidos, funcionesDeActividad, funcionesDePedidos, funcionesDeLeido, nombresDeLista, nombresQueInteresan, parametrosConObligatorios, primerPedido, valoresDeEstado, resumenDeLista, sinDatos, type Dato, type Valores } from "./prueba-conector";
+import { argumentosPara, canalesYNumeros, detalleDeParametros, codigosDe, cruceRemitenteTipo, detalleSinNumero, etiquetasDeAsesor, mensajesRepetidos, funcionesDeActividad, funcionesDePedidos, LECTURAS_DEL_EQUIPO, funcionesDeLeido, nombresDeLista, nombresQueInteresan, parametrosConObligatorios, primerPedido, valoresDeEstado, resumenDeLista, sinDatos, type Dato, type Valores } from "./prueba-conector";
 
 export const SIN_MIGRACION_ICOMFLY = "Falta correr la migración 0284 (iComfly) en Supabase.";
 const PROTOCOLO = "2025-06-18";
@@ -504,6 +504,8 @@ async function queEntrega(supabase: SupabaseClient, tiendaId: string, herramient
     mirar("ver_reparto_chats", {}, [], codigos),
     mirar("ver_reparto_de_un_chat", { conversacion }, ["conversacion"], codigos),
     mirar("ver_estado_venta_chat", { conversacion }, ["conversacion"], codigos),
+    // Actividad del equipo (2 ene 2027, solo lectura): cuántas personas salen y qué campos trae cada respuesta (nombres y tipos, nunca nombres de personas ni correos).
+    ...LECTURAS_DEL_EQUIPO.map((nombre) => mirar(nombre, {}, [])),
     remitentesDeMensajes(supabase, tiendaId, recientes, lineas),
     flujosDeLosChats(herramientas, mirar, recientes, lineas),
   ]);

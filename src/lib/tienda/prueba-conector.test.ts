@@ -74,6 +74,13 @@ test("funciones de actividad: solo nombres que hablan del equipo, hasta 40", asy
   assert.equal(funcionesDeActividad(Array.from({ length: 100 }, (_, i) => `usuario_${i}`)).length, 40);
 });
 
+test("las lecturas del equipo que «Probar» llama son de solo lectura y no piden nada", async () => {
+  const { LECTURAS_DEL_EQUIPO, funcionesDeActividad } = await import("./prueba-conector");
+  assert.deepEqual([...LECTURAS_DEL_EQUIPO], ["empleados_conectados", "stats_equipo", "asistencia_equipo_hoy"]);
+  assert.deepEqual(funcionesDeActividad([...LECTURAS_DEL_EQUIPO]), [...LECTURAS_DEL_EQUIPO]);
+  for (const n of LECTURAS_DEL_EQUIPO) assert.doesNotMatch(n, /^(marcar|registrar|incluir|configurar|crear|editar|eliminar|cambiar|actualizar|asignar)_/);
+});
+
 test("valores de estado: cuenta los estados y no deja pasar guías, teléfonos, correos ni enlaces", async () => {
   const { valoresDeEstado } = await import("./prueba-conector");
   const r = valoresDeEstado({
