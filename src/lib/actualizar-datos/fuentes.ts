@@ -12,6 +12,7 @@ import { NOMBRE_MODULO, ORDEN_CARGA, type ModuloImportable } from "@/lib/importa
 import { getPaisActual } from "@/lib/pais";
 import { puedeVerPais } from "@/lib/paises-permitidos";
 import { administraIntegraciones } from "@/lib/quickbooks/permiso";
+import { ultimasPorTarea } from "@/lib/tareas/ultimas";
 import { tiendasDeLaPersona } from "@/lib/tienda/acceso";
 import { estadoFuente, masNueva, type AccionFuente, type Fuente, type GrupoFuente } from "./estado";
 
@@ -47,13 +48,8 @@ export async function cargarFuentes(supabase: SupabaseClient, u: UsuarioActual):
     verDropi ? cargarPanel(supabase) : null,
     verEffi ? supabase.from("effi_publicaciones").select("ultima_vez").eq("en_effi", true).order("ultima_vez", { ascending: false }).limit(1).maybeSingle() : vacio,
     verTareas
-      ? supabase
-          .from("fin_tareas_ejecuciones")
-          .select("tarea, inicio, fin, ok, error, disparo, usuario_id")
-          .in("tarea", ["monday", "quickbooks", "dropi-finanzas", "shopify-ventas"])
-          .order("inicio", { ascending: false })
-          .limit(80)
-      : Promise.resolve({ data: [] as FilaTarea[] }),
+      ? ultimasPorTarea<FilaTarea>(supabase, ["monday", "quickbooks", "dropi-finanzas", "shopify-ventas"], "tarea, inicio, fin, ok, error, disparo, usuario_id")
+      : Promise.resolve({ filas: [] as FilaTarea[] }),
     tiene(u, "tienda-logistica")
       ? supabase.from("tienda_guias_lecturas").select("estado, inicio, fin, error, iniciado_por_nombre").order("inicio", { ascending: false }).limit(10)
       : Promise.resolve({ data: [] }),
@@ -71,7 +67,7 @@ export async function cargarFuentes(supabase: SupabaseClient, u: UsuarioActual):
   ]);
 
   // Los nombres de quien corrió a mano una tarea programada.
-  const filasTarea = (tareas.data ?? []) as FilaTarea[];
+  const filasTarea = tareas.filas;
   const ids = [...new Set(filasTarea.map((t) => t.usuario_id).filter((x): x is string => Boolean(x)))];
   const { data: perfiles } = ids.length ? await supabase.from("perfiles").select("id, nombre, email").in("id", ids) : { data: [] };
   const nombreDe = new Map(((perfiles ?? []) as { id: string; nombre: string | null; email: string | null }[]).map((p) => [p.id, p.nombre || p.email || "—"]));

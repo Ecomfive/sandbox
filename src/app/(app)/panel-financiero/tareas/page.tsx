@@ -9,7 +9,8 @@ import { entero } from "@/lib/af4/formato";
 import { requireModulo } from "@/lib/auth";
 import { createServiceClient } from "@/lib/supabase/server";
 import { DEF_ALERTA, type TipoAlerta } from "@/lib/tareas/alertas";
-import { TAREAS_PROGRAMADAS, TITULO_TAREA, esClaveTarea } from "@/lib/tareas/definiciones";
+import { CLAVES_TAREA, TAREAS_PROGRAMADAS, TITULO_TAREA, esClaveTarea } from "@/lib/tareas/definiciones";
+import { ultimasPorTarea } from "@/lib/tareas/ultimas";
 import { BotonCorrer, BotonVista } from "./botones";
 import { TablaEjecuciones, type FilaEjecucion } from "./tabla-ejecuciones";
 
@@ -45,8 +46,9 @@ export default async function TareasProgramadasPage() {
   const usuario = await requireModulo("usuarios");
   if (usuario.modulosSoloLectura.includes("usuarios")) redirect("/sin-acceso");
   const supabase = createServiceClient();
-  const [ejecuciones, alertas] = await Promise.all([
+  const [ejecuciones, recientes, alertas] = await Promise.all([
     supabase.from("fin_tareas_ejecuciones").select("id, tarea, inicio, fin, ok, resumen, error, disparo, pendiente").order("inicio", { ascending: false }).limit(200),
+    ultimasPorTarea<Ejecucion>(supabase, CLAVES_TAREA, "id, tarea, inicio, fin, ok, resumen, error, disparo, pendiente"),
     supabase.from("fin_alertas").select("id, tipo, severidad, mensaje, enlace, creada").is("resuelta_en", null).is("vista_en", null).order("creada", { ascending: false }).limit(200),
   ]);
 
@@ -60,7 +62,7 @@ export default async function TareasProgramadasPage() {
   }
   const lista = (ejecuciones.data ?? []) as Ejecucion[];
   const ultima = new Map<string, Ejecucion>();
-  for (const e of lista) if (!ultima.has(e.tarea)) ultima.set(e.tarea, e);
+  for (const e of [...recientes.filas, ...lista]) if (!ultima.has(e.tarea)) ultima.set(e.tarea, e);
   const filas: FilaEjecucion[] = lista.map((e) => ({
     id: e.id,
     tarea: e.tarea,

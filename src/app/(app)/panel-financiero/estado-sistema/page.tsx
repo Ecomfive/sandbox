@@ -30,7 +30,8 @@ import {
 import { veTodaLaEmpresa } from "@/lib/finanzas/tiendas-permitidas";
 import { variablesQboFaltantes } from "@/lib/quickbooks/oauth";
 import { createServiceClient } from "@/lib/supabase/server";
-import { TAREAS_PROGRAMADAS } from "@/lib/tareas/definiciones";
+import { CLAVES_TAREA, TAREAS_PROGRAMADAS } from "@/lib/tareas/definiciones";
+import { ultimasPorTarea } from "@/lib/tareas/ultimas";
 import { nivel, type Metrica } from "@/lib/rendimiento/metricas";
 import { esEspacioPrincipal } from "@/lib/espacios/listas-servidor";
 
@@ -94,8 +95,9 @@ export default async function EstadoSistemaPage() {
     </Link>
   );
 
+  type Ejec = { tarea: string; inicio: string; fin: string | null; ok: boolean | null; resumen: string | null; error: string | null };
   const [ejecuciones, importaciones, shopify, dropi, respaldo, qbo, monday, migraciones] = await Promise.all([
-    supabase.from("fin_tareas_ejecuciones").select("tarea, inicio, fin, ok, resumen, error").order("inicio", { ascending: false }).limit(300),
+    ultimasPorTarea<Ejec>(supabase, CLAVES_TAREA, "tarea, inicio, fin, ok, resumen, error"),
     supabase.from("fin_importaciones").select("modulo, archivo, estado, creado_en, usuario_nombre").order("creado_en", { ascending: false }).limit(300),
     supabase.from("fin_shopify_estado").select("tienda, ordenes, actualizado_en").order("tienda"),
     supabase.from("fin_dropi_mensual").select("actualizado_en").order("actualizado_en", { ascending: false }).limit(1),
@@ -105,8 +107,7 @@ export default async function EstadoSistemaPage() {
     estadoMigraciones(supabase),
   ]);
 
-  type Ejec = { tarea: string; inicio: string; fin: string | null; ok: boolean | null; resumen: string | null; error: string | null };
-  const ultimas = ultimaPor((ejecuciones.data ?? []) as Ejec[], (e) => e.tarea);
+  const ultimas = ultimaPor(ejecuciones.filas, (e) => e.tarea);
   const tareas = TAREAS_PROGRAMADAS.map((t) => ({ t, u: ultimas.get(t.clave) ?? null, estado: estadoTarea(t, ultimas.get(t.clave) ?? null, ahora) }));
   type Imp = { modulo: string; archivo: string; estado: string; creado_en: string; usuario_nombre: string | null };
   const imps = [...ultimaPor((importaciones.data ?? []) as Imp[], (i) => i.modulo).values()];

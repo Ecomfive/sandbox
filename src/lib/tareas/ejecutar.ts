@@ -497,7 +497,8 @@ async function tareaResumenSemanal(c: Contexto): Promise<Resultado> {
 // ---------------------------------------------------------------------------------------------
 async function tareaDropi(c: Contexto): Promise<Resultado> {
   const { data, error } = await c.supabase.rpc("fin_sincronizar_dropi");
-  if (error) throw new Error(/fin_sincronizar_dropi/.test(error.message) ? "Falta correr la migración 0938 (Dropi al portal financiero) en Supabase." : error.message);
+  // Si Dropi falla, las tiendas y lo demás se actualizan igual; el fallo se dice al final para que la tarea salga en rojo.
+  const falloDropi = error ? (/fin_sincronizar_dropi/.test(error.message) ? "Falta correr la migración 0938 (Dropi al portal financiero) en Supabase." : error.message) : null;
   const f = (Array.isArray(data) ? data[0] : data) as { meses?: number; paises?: number; documentos?: number } | null;
   // Las tiendas entran junto con la proveeduría: si falta la migración 0962 solo se avisa en el resumen.
   const t = await c.supabase.rpc("fin_sincronizar_tiendas");
@@ -532,6 +533,7 @@ async function tareaDropi(c: Contexto): Promise<Resultado> {
   const fulfillment = ff.error
     ? /fin_sincronizar_fulfillment|cliente_fulfillment/.test(ff.error.message) ? "Fulfillment: falta correr las migraciones 0965 y 0966." : `Fulfillment: ${ff.error.message}`
     : `Fulfillment: ${fff?.por_cobrar ?? 0} meses por cobrar, ${fff?.por_pagar ?? 0} de efectivo por remitir.`;
+  if (falloDropi) throw new Error(`Dropi no se actualizó: ${falloDropi}. Lo demás sí corrió: ${tiendas} ${ingresos}${costos ? ` ${costos}` : ""} ${fulfillment}`);
   return { resumen: `${f?.meses ?? 0} meses-país de Dropi al día; ${f?.documentos ?? 0} saldos de billetera en Cuentas por cobrar. ${tiendas} ${ingresos}${costos ? ` ${costos}` : ""} ${fulfillment}` };
 }
 

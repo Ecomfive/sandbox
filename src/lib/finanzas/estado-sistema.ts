@@ -391,6 +391,7 @@ export const MIGRACIONES_CLAVE: { migracion: string; que: string; prueba: Prueba
   { migracion: "1278", que: "Tablero de Shen Zhen: notas del producto (con la foto real, para pasar a Cotizado)", prueba: { tipo: "columna", nombre: "proveedor_pedidos", columna: "notas_producto" } },
   { migracion: "1276", que: "App del delivery: el cliente pagó por adelantado (apagado hasta encenderlo)", prueba: { tipo: "columna", nombre: "mon_despachos", columna: "adelanto_estado" } },
   { migracion: "1277", que: "Cobros de tiendas: varios pagos por pedido, propinas y guías cobradas dos veces", prueba: { tipo: "columna", nombre: "cob_pedidos", columna: "propina" } },
+  { migracion: "1279", que: "Dropi en Finanzas: la actualización diaria ya no se corta por tiempo y el efectivo de transportistas va en dólares", prueba: { tipo: "columna", nombre: "del_transportistas_vistos", columna: "monedas" } },
   { migracion: "1261", que: "Selección: «¿Lo tenemos?» y la lista de vendidos sin registro", prueba: { tipo: "tabla", nombre: "testing_ya_vendidos" } },
 ];
 
