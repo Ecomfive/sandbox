@@ -11,6 +11,13 @@ import { ESPACIO_1_ID, ESPACIO_COOKIE, ES_UUID, aislamientoActivo, creacionActiv
 export type Resultado = { ok: true; id?: string } | { ok: false; error: string };
 
 const NO = { ok: false, error: "No se pudo hacer el cambio." } as const;
+const LARGO = { ok: false, error: "El nombre debe tener entre 2 y 80 letras." } as const;
+
+/** El nombre de un espacio, sin espacios de más; null si no mide entre 2 y 80 (la misma regla de la base). */
+function nombreLimpio(nombre: unknown): string | null {
+  const limpio = typeof nombre === "string" ? nombre.trim().replace(/\s+/g, " ") : "";
+  return limpio.length >= 2 && limpio.length <= 80 ? limpio : null;
+}
 
 /** Cambia el espacio en el que trabaja la persona. Solo a uno del que es miembro activo; si no, el mismo mensaje de siempre (no revela si existe). */
 export async function cambiarEspacio(espacioId: string): Promise<Resultado> {
@@ -45,8 +52,8 @@ export async function crearEspacio(nombre: string): Promise<Resultado> {
   if (!creacionActiva()) return { ok: false, error: "Crear espacios todavía no está encendido." };
   const admin = await exigirAdminPlataforma();
   if (!admin) return NO;
-  const limpio = nombre.trim().replace(/\s+/g, " ");
-  if (limpio.length < 2 || limpio.length > 80) return { ok: false, error: "El nombre debe tener entre 2 y 80 letras." };
+  const limpio = nombreLimpio(nombre);
+  if (!limpio) return LARGO;
 
   // La prueba en vivo: una consulta de este servidor tiene que llegar a la base con el rol que no se salta las reglas. Si no (falta la 1208 o PostgREST no la tomó), no se crea.
   const { data: diagnostico } = await createServiceClient().rpc("espacio_diagnostico");
@@ -73,6 +80,17 @@ export async function crearEspacio(nombre: string): Promise<Resultado> {
   }
   revalidatePath("/espacios");
   return { ok: true, id: espacio.id };
+}
+
+/** Cambia solo el nombre que se ve: los datos, la gente y las conexiones van atados al espacio, no a su nombre. */
+export async function renombrarEspacio(espacioId: string, nombre: string): Promise<Resultado> {
+  if (!aislamientoActivo() || !(await exigirAdminPlataforma()) || !ES_UUID.test(espacioId)) return NO;
+  const limpio = nombreLimpio(nombre);
+  if (!limpio) return LARGO;
+  const { data, error } = await createServiceClientGlobal().from("workspaces").update({ nombre: limpio }).eq("id", espacioId.toLowerCase()).select("id").maybeSingle();
+  if (error || !data) return NO;
+  revalidatePath("/", "layout");
+  return { ok: true, id: data.id as string };
 }
 
 /**
