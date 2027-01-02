@@ -7,6 +7,7 @@ export const PLATAFORMAS_EXTERNAS = [
   { id: "drop", etiqueta: "Drop" },
   { id: "shopify", etiqueta: "Shopify" },
   { id: "icomfly", etiqueta: "iComfly" },
+  { id: "siscore", etiqueta: "Servientrega" },
 ] as const;
 
 export type PlataformaExterna = (typeof PLATAFORMAS_EXTERNAS)[number]["id"];
@@ -18,8 +19,18 @@ export type PlataformaExterna = (typeof PLATAFORMAS_EXTERNAS)[number]["id"];
  * ruta los muestra aparte como «iComfly».
  */
 export const RUTA_ICOMFLY = "/externo/icomfly";
-export const enActividadDelSistema = (p: PlataformaExterna) => p === "icomfly";
-export const esMinutoDeIcomfly = (ruta: string) => ruta === RUTA_ICOMFLY;
+/** Servientrega (2 ene 2027, pedido de Jhokser): el tiempo en SISCORE y en servientrega.com.pa, sobre todo de quien coordina la logística (devoluciones y otras cosas que el sistema aún no contempla). Igual que iComfly. */
+export const RUTA_SISCORE = "/externo/siscore";
+const RUTAS_EN_ACTIVIDAD = { icomfly: RUTA_ICOMFLY, siscore: RUTA_SISCORE } as const;
+export type PlataformaEnActividad = keyof typeof RUTAS_EN_ACTIVIDAD;
+export const enActividadDelSistema = (p: PlataformaExterna): p is PlataformaEnActividad => p in RUTAS_EN_ACTIVIDAD;
+/** La ruta con que se guardan los minutos de una plataforma que va con los del sistema. */
+export const rutaExterna = (p: PlataformaEnActividad) => RUTAS_EN_ACTIVIDAD[p];
+/** De qué plataforma externa es una ruta de `actividad_minutos`; null si es una página del sistema. */
+export function plataformaDeRutaExterna(ruta: string): PlataformaEnActividad | null {
+  return (Object.keys(RUTAS_EN_ACTIVIDAD) as PlataformaEnActividad[]).find((p) => RUTAS_EN_ACTIVIDAD[p] === ruta) ?? null;
+}
+export const esMinutoExterno = (ruta: string) => plataformaDeRutaExterna(ruta) !== null;
 
 /**
  * Los segundos desde el último uso que se anotan en un minuto de la extensión: ella solo sabe si hubo uso en el último minuto y cuarto (el mismo umbral del uso «estricto»,

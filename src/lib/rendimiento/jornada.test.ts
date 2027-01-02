@@ -203,3 +203,10 @@ test("los minutos de iComfly salen con los del sistema, pero con su propio nombr
   assert.equal(areas["iComfly"], 2);
   assert.equal(nombreDeRuta("/externo/icomfly"), "iComfly");
 });
+
+test("los minutos en Servientrega salen aparte, con su nombre, y también cuentan como tiempo de trabajo", () => {
+  const j = armarJornada([min("13:00", "/tienda-pedidos/logistica"), min("13:01", "/externo/siscore"), min("13:02", "/externo/siscore")], [], pagina);
+  assert.equal(j.minutosActivos, 3);
+  assert.equal(Object.fromEntries(j.areas.map((a) => [a.area, a.minutos]))["Servientrega"], 2);
+  assert.equal(nombreDeRuta("/externo/siscore"), "Servientrega");
+});

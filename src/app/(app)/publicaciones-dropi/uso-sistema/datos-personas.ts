@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { paginaDeRuta } from "@/lib/rendimiento/datos";
 import { diaPanama, rangoDelDia } from "@/lib/rendimiento/jornada";
-import { esMinutoDeIcomfly, versionAlDia, type PlataformaExterna } from "@/lib/rendimiento/uso-externo";
+import { plataformaDeRutaExterna, versionAlDia, type PlataformaExterna } from "@/lib/rendimiento/uso-externo";
 import { frenteDeRuta, restarDias, type ConteoPersona, type DatosUsoPersonas, type JornadaDia, type MinutosExterno, type MinutosPagina, type WhatsappDia } from "@/lib/rendimiento/uso-personas";
 import { traerTodasConError } from "@/lib/supabase/paginar";
 
@@ -61,8 +61,9 @@ export async function cargarUsoPersonas(supabase: SupabaseClient): Promise<(Dato
   // plataforma, como Dropi o Effi: no suman a una parte del sistema ni a su jornada.
   const deIcomfly: { usuario_id: string; minuto: string; plataforma: PlataformaExterna; seccion: string }[] = [];
   for (const m of minutos.data ?? []) {
-    if (esMinutoDeIcomfly(m.ruta)) {
-      deIcomfly.push({ usuario_id: m.usuario_id, minuto: m.minuto, plataforma: "icomfly", seccion: "" });
+    const externa = plataformaDeRutaExterna(m.ruta);
+    if (externa) {
+      deIcomfly.push({ usuario_id: m.usuario_id, minuto: m.minuto, plataforma: externa, seccion: "" });
       continue;
     }
     const dia = diaPanama(m.minuto);

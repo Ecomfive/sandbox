@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { leerLlaveUso, llaveDeCabecera, secretosLlaveUso } from "@/lib/rendimiento/llave-uso";
-import { enActividadDelSistema, revisarLatidoExterno, RUTA_ICOMFLY, usoHaceSegDeExtension } from "@/lib/rendimiento/uso-externo";
+import { enActividadDelSistema, revisarLatidoExterno, rutaExterna, usoHaceSegDeExtension } from "@/lib/rendimiento/uso-externo";
 import { fijarEspacioDeLaPeticion, getEspacioActual } from "@/lib/espacios/actual";
 import { aislamientoActivo } from "@/lib/espacios/constantes";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -34,10 +34,10 @@ export async function POST(request: Request) {
   const { error } = await supabase.from("uso_externo_extensiones").upsert({ usuario_id: usuarioId, version: latido.version, visto_en: ahora.toISOString() }, { onConflict: "usuario_id" });
   if (error) return NextResponse.json({ error: "No se pudo guardar." }, { status: 503 });
   if (latido.tipo === "minuto" && enActividadDelSistema(latido.plataforma)) {
-    // iComfly: el minuto va con los del sistema (`actividad_minutos`), para que Rendimiento y la Jornada lo cuenten. Lo pone el servidor: nadie anota tiempo pasado.
+    // iComfly y Servientrega: el minuto va con los del sistema (`actividad_minutos`), para que Rendimiento y la Jornada lo cuenten. Lo pone el servidor: nadie anota tiempo pasado.
     const llegada = ahora.toISOString();
     ahora.setUTCSeconds(0, 0);
-    const fila = { usuario_id: usuarioId, minuto: ahora.toISOString(), ruta: RUTA_ICOMFLY };
+    const fila = { usuario_id: usuarioId, minuto: ahora.toISOString(), ruta: rutaExterna(latido.plataforma) };
     // De lo más completo a lo más simple: sin las migraciones 1059 (uso y hora exacta) o 0242 (dispositivo), el minuto se guarda igual.
     const intentos: Record<string, unknown>[] = [
       { ...fila, dispositivo: "computadora", uso_hace_seg: usoHaceSegDeExtension(latido.estricto), latido_en: llegada },

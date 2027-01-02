@@ -14,6 +14,8 @@ const PLATAFORMAS = [
   { id: "drop", es: (h) => h === "app.soydrop.com" },
   { id: "shopify", es: (h) => h === "admin.shopify.com" },
   { id: "icomfly", es: (h) => h === "icomfly.com" || h === "www.icomfly.com" },
+  // SISCORE (clientes de Servientrega) y la página de Servientrega Panamá: 0.3.0, el tiempo de quien coordina la logística.
+  { id: "siscore", es: (h) => h === "appsiscore.com" || h.endsWith(".appsiscore.com") || h === "servientrega.com.pa" || h === "www.servientrega.com.pa" },
 ];
 
 /** Las dos primeras palabras de la dirección. En Shopify se salta «/store/<tienda>». */
