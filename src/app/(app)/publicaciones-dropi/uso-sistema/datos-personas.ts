@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { paginaDeRuta } from "@/lib/rendimiento/datos";
 import { diaPanama, rangoDelDia } from "@/lib/rendimiento/jornada";
-import type { PlataformaExterna } from "@/lib/rendimiento/uso-externo";
+import { esMinutoDeIcomfly, type PlataformaExterna } from "@/lib/rendimiento/uso-externo";
 import { frenteDeRuta, restarDias, type ConteoPersona, type DatosUsoPersonas, type JornadaDia, type MinutosExterno, type MinutosPagina, type WhatsappDia } from "@/lib/rendimiento/uso-personas";
 import { traerTodasConError } from "@/lib/supabase/paginar";
 
@@ -57,7 +57,14 @@ export async function cargarUsoPersonas(supabase: SupabaseClient): Promise<(Dato
 
   const paginas = new Map<string, { persona: string; dia: string; ruta: string; minutos: number }>();
   const jornada = new Map<string, { persona: string; dia: string; primero: number; ultimo: number }>();
+  // Los minutos de iComfly viven con los del sistema (`actividad_minutos`, ruta `/externo/icomfly`) para que Rendimiento y la Jornada los cuenten; aquí son tiempo en otra
+  // plataforma, como Dropi o Effi: no suman a una parte del sistema ni a su jornada.
+  const deIcomfly: { usuario_id: string; minuto: string; plataforma: PlataformaExterna; seccion: string }[] = [];
   for (const m of minutos.data ?? []) {
+    if (esMinutoDeIcomfly(m.ruta)) {
+      deIcomfly.push({ usuario_id: m.usuario_id, minuto: m.minuto, plataforma: "icomfly", seccion: "" });
+      continue;
+    }
     const dia = diaPanama(m.minuto);
     const k = `${m.usuario_id}|${dia}|${m.ruta}`;
     const x = paginas.get(k) ?? { persona: m.usuario_id, dia, ruta: m.ruta, minutos: 0 };
@@ -97,7 +104,7 @@ export async function cargarUsoPersonas(supabase: SupabaseClient): Promise<(Dato
   }
 
   const externo = new Map<string, MinutosExterno>();
-  for (const e of externos.data ?? []) {
+  for (const e of [...(externos.data ?? []), ...deIcomfly]) {
     const dia = diaPanama(e.minuto);
     const k = `${e.usuario_id}|${dia}|${e.plataforma}|${e.seccion}`;
     const x = externo.get(k) ?? { persona: e.usuario_id, dia, plataforma: e.plataforma, seccion: e.seccion, minutos: 0 };

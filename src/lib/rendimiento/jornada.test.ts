@@ -194,3 +194,12 @@ test("uso estricto: cuenta solo los minutos con uso dentro del propio minuto; si
   assert.deepEqual(j.usoEstricto, { conDato: 5, conUso: 2 });
   assert.deepEqual(armarJornada([min("13:00")], [], pagina).usoEstricto, { conDato: 0, conUso: 0 });
 });
+
+test("los minutos de iComfly salen con los del sistema, pero con su propio nombre y área", () => {
+  const j = armarJornada([min("13:00", "/compras"), min("13:01", "/externo/icomfly"), min("13:02", "/externo/icomfly")], [], pagina);
+  // Los tres minutos son tiempo de trabajo: el de iComfly no se pierde ni se separa de la jornada.
+  assert.equal(j.minutosActivos, 3);
+  const areas = Object.fromEntries(j.areas.map((a) => [a.area, a.minutos]));
+  assert.equal(areas["iComfly"], 2);
+  assert.equal(nombreDeRuta("/externo/icomfly"), "iComfly");
+});

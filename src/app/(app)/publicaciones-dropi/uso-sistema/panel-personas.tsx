@@ -178,7 +178,7 @@ export function PanelPersonas({ datos, hoy, altas }: { datos: DatosUsoPersonas; 
                 <th scope="col" className={claseThLista}>
                   Tiempo activo
                 </th>
-                <th scope="col" className={`${claseThLista} text-right`} title="Su tiempo en el sistema, de todo el tiempo medido: sistema más Dropi, Effi, Drop y Shopify.">
+                <th scope="col" className={`${claseThLista} text-right`} title="Su tiempo en el sistema, de todo el tiempo medido: sistema más Dropi, Effi, Drop, Shopify e iComfly.">
                   En el sistema
                 </th>
                 {[...FRENTES_USO, ...PLATAFORMAS_EXTERNAS].map((x) => (

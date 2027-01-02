@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { limpiarSeccion, revisarLatidoExterno } from "./uso-externo";
+import { enActividadDelSistema, esMinutoDeIcomfly, limpiarSeccion, RUTA_ICOMFLY, revisarLatidoExterno, usoHaceSegDeExtension } from "./uso-externo";
 
 test("la sección se queda solo con palabras y dos partes", () => {
   assert.equal(limpiarSeccion("dashboard/orders"), "dashboard/orders");
@@ -16,7 +16,20 @@ test("un número, un id o algo raro no entra en la sección", () => {
 });
 
 test("un minuto trae plataforma y sección limpia", () => {
-  assert.deepEqual(revisarLatidoExterno({ plataforma: "dropi", seccion: "orders/123", version: "0.1.0" }), { tipo: "minuto", plataforma: "dropi", seccion: "orders", version: "0.1.0" });
+  assert.deepEqual(revisarLatidoExterno({ plataforma: "dropi", seccion: "orders/123", version: "0.1.0" }), { tipo: "minuto", plataforma: "dropi", seccion: "orders", estricto: false, version: "0.1.0" });
+});
+
+test("iComfly es una plataforma más, pero sus minutos van con los del sistema", () => {
+  assert.deepEqual(revisarLatidoExterno({ plataforma: "icomfly", seccion: "admin/chats", estricto: true, version: "0.3.0" }), { tipo: "minuto", plataforma: "icomfly", seccion: "admin/chats", estricto: true, version: "0.3.0" });
+  assert.equal(enActividadDelSistema("icomfly"), true);
+  assert.equal(enActividadDelSistema("dropi"), false);
+  assert.equal(esMinutoDeIcomfly(RUTA_ICOMFLY), true);
+  assert.equal(esMinutoDeIcomfly("/tienda-pedidos"), false);
+  // Solo `true` cuenta como uso estricto: cualquier otra cosa no.
+  assert.equal(revisarLatidoExterno({ plataforma: "icomfly", estricto: "true" }) && (revisarLatidoExterno({ plataforma: "icomfly", estricto: "true" }) as { estricto: boolean }).estricto, false);
+  // El uso estricto del sistema es de hasta 75 s: lo que anota la extensión queda de un lado o del otro.
+  assert.equal(usoHaceSegDeExtension(true) <= 75, true);
+  assert.equal(usoHaceSegDeExtension(false) > 75, true);
 });
 
 test("sin plataforma es solo la señal de que la extensión está puesta", () => {
