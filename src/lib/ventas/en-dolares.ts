@@ -1,4 +1,4 @@
-// Las órdenes de Nuvo Costa Rica están en colones en `ven_ordenes` (es lo que cobra la tienda). Una pantalla que suma órdenes de
+// Las órdenes de Nuvo Costa Rica están en colones y las de Oferta VE en bolívares en `ven_ordenes` (es lo que cobra la tienda). Una pantalla que suma órdenes de
 // varias tiendas las pasa a dólares con la tasa del día de cada pedido (vista `ven_ordenes_usd`, migración 1223). Prueba en
 // `en-dolares.test.ts`. Lo operativo (mensajeros, guías, remesas) sigue leyendo el monto de la tienda.
 

@@ -39,8 +39,9 @@ export interface TasasUsd {
 /** Las tasas del día; si aún no están, las pide al servicio y las guarda. Sin tabla o sin datos devuelve solo USD. */
 export async function tasasUsd(supabase: SupabaseClient): Promise<TasasUsd> {
   const fecha = hoy();
+  // Solo las de este servicio: la del bolívar (VED) la pone el cron del BCV y no debe hacer creer que ya están las del día.
   const leer = async (f?: string) => {
-    let q = supabase.from("tipos_cambio").select("fecha, moneda, por_usd").order("fecha", { ascending: false }).limit(200);
+    let q = supabase.from("tipos_cambio").select("fecha, moneda, por_usd").in("moneda", MONEDAS).order("fecha", { ascending: false }).limit(200);
     if (f) q = q.eq("fecha", f);
     const { data, error } = await q;
     return error ? null : (data ?? []);

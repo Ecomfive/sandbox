@@ -4,7 +4,7 @@
 
 import { monedaDePais } from "./tipo-cambio";
 
-const SIMBOLOS: Record<string, string> = { USD: "$", CRC: "₡", MXN: "MX$", COP: "COL$", GTQ: "Q", PEN: "S/", CLP: "CLP$", HNL: "L", NIO: "C$", VES: "Bs." };
+const SIMBOLOS: Record<string, string> = { USD: "$", CRC: "₡", MXN: "MX$", COP: "COL$", GTQ: "Q", PEN: "S/", CLP: "CLP$", HNL: "L", NIO: "C$", VES: "Bs.", VED: "Bs." };
 
 /** «$», «₡», «MX$»… El de una moneda sin símbolo conocido es su código («DOP»). */
 export const simboloDeMoneda = (moneda: string): string => SIMBOLOS[moneda.toUpperCase()] ?? moneda.toUpperCase();

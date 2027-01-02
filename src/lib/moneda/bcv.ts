@@ -110,6 +110,14 @@ export type ResultadoBcv =
   | { estado: "sospechosa"; tasa: TasaBcv; anterior: number }
   | { estado: "error"; motivo: string };
 
+/** Deja las últimas tasas guardadas en `tipos_cambio` (VED): con ellas Finanzas pasa a dólares las ventas de Oferta VE (migración 1270). Devuelve el error, si lo hay. */
+export async function llevarAFinanzas(supabase: SupabaseClient): Promise<string | null> {
+  const filas = (await tasasGuardadas(supabase, 10)).map((t) => ({ fecha: t.fechaValor, moneda: "VED", por_usd: t.usd, fuente: "bcv.org.ve" }));
+  if (!filas.length) return null;
+  const { error } = await supabase.from("tipos_cambio").upsert(filas, { onConflict: "fecha,moneda" });
+  return error ? `No se pudo llevar la tasa a Finanzas: ${error.message}` : null;
+}
+
 /** Lee la página del BCV y, si trae una fecha valor que todavía no está, la guarda. Nunca lanza. */
 export async function actualizarTasaBcv(supabase: SupabaseClient): Promise<ResultadoBcv> {
   const r = await descargarConDetalle(URL_BCV, 800_000, { accept: "text/html", "accept-language": "es" });
@@ -117,11 +125,15 @@ export async function actualizarTasaBcv(supabase: SupabaseClient): Promise<Resul
   const tasa = leerBcv(new TextDecoder("utf-8").decode(r.bytes));
   if (!tasa) return { estado: "error", motivo: "La página del BCV cambió: no se reconoce la tasa ni la fecha valor." };
   const guardadas = await tasasGuardadas(supabase, 5);
-  if (guardadas.some((g) => g.fechaValor === tasa.fechaValor)) return { estado: "igual", tasa };
+  if (guardadas.some((g) => g.fechaValor === tasa.fechaValor)) {
+    const falla = await llevarAFinanzas(supabase);
+    return falla ? { estado: "error", motivo: falla } : { estado: "igual", tasa };
+  }
   const anterior = guardadas.find((g) => g.fechaValor < tasa.fechaValor)?.usd ?? null;
   if (anterior !== null && cambioSospechoso(anterior, tasa.usd)) return { estado: "sospechosa", tasa, anterior };
   const valor = { usd: tasa.usd, euro: tasa.euro, leidoEn: new Date().toISOString() };
   const { error } = await supabase.from("ven_config").insert({ clave: `${PREFIJO}${tasa.fechaValor}`, valor, actualizado_en: new Date().toISOString() });
   if (error) return { estado: "error", motivo: `No se pudo guardar la tasa: ${error.message}` };
-  return { estado: "nueva", tasa };
+  const falla = await llevarAFinanzas(supabase);
+  return falla ? { estado: "error", motivo: falla } : { estado: "nueva", tasa };
 }

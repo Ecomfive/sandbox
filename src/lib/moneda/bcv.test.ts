@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { aBolivares, cambioSospechoso, formatoBolivares, leerBcv, motivoDeLecturaBcv, numeroBcv, tasaManualValida, tasaVigente } from "./bcv";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { aBolivares, cambioSospechoso, formatoBolivares, leerBcv, llevarAFinanzas, motivoDeLecturaBcv, numeroBcv, tasaManualValida, tasaVigente } from "./bcv";
 
 const PAGINA = `<div id="euro" class="col-sm-12"><div class="field-content"><div class="row recuadrotsmc"><span> EUR</span><div class="centrado textp"><strong class="strong-tb"> 1.115,45792463</strong></div></div></div></div>
 <div id="dolar" class="col-sm-12 col-xs-12 "> <div class="field-content" > <div class="row recuadrotsmc"> <span style="display: inline;"> USD</span> <div class="col-sm-6 centrado textp" > <strong class="strong-tb">949,22260000</strong> </div> </div> </div> </div>
@@ -57,4 +59,28 @@ test("una tasa escrita a mano solo sirve si es un número razonable de bolívare
 test("el motivo de una lectura fallida lleva la causa corta de la conexión", () => {
   assert.equal(motivoDeLecturaBcv({ error: "No se pudo descargar la imagen." }), "No se pudo abrir la página del BCV (No se pudo descargar la imagen.).");
   assert.equal(motivoDeLecturaBcv({ error: "No se pudo descargar la imagen.", causa: "ETIMEDOUT" }), "No se pudo abrir la página del BCV (No se pudo descargar la imagen. · ETIMEDOUT).");
+});
+
+test("las tasas guardadas llegan a Finanzas como VED, una por fecha valor", async () => {
+  const subidas: { tabla: string; filas: unknown; opciones: unknown }[] = [];
+  const base = (error: { message: string } | null) =>
+    ({
+      from: (tabla: string) => ({
+        select: () => ({ like: () => ({ order: () => ({ limit: async () => ({ data: [{ clave: "bcv_tasa|2026-12-29", valor: { usd: 950.0484 } }, { clave: "bcv_tasa|2026-12-28", valor: { usd: 0 } }] }) }) }) }),
+        upsert: async (filas: unknown, opciones: unknown) => (subidas.push({ tabla, filas, opciones }), { error }),
+      }),
+    }) as unknown as SupabaseClient;
+  assert.equal(await llevarAFinanzas(base(null)), null);
+  assert.deepEqual(subidas, [{ tabla: "tipos_cambio", filas: [{ fecha: "2026-12-29", moneda: "VED", por_usd: 950.0484, fuente: "bcv.org.ve" }], opciones: { onConflict: "fecha,moneda" } }]);
+  assert.match((await llevarAFinanzas(base({ message: "x" }))) ?? "", /Finanzas: x/);
+});
+
+test("la historia de la 1270 no repite fechas ni trae saltos raros", () => {
+  const sql = readFileSync("supabase/migrations/1270_ventas_ve_en_dolares.sql", "utf8");
+  const tasas = [...sql.matchAll(/\('(\d{4}-\d{2}-\d{2})', ([\d.]+)\)/g)].map((m) => ({ fecha: m[1], usd: Number(m[2]) }));
+  assert.equal(tasas.length, 85);
+  tasas.slice(1).forEach((t, i) => {
+    assert.ok(t.fecha > tasas[i].fecha, t.fecha);
+    assert.ok(Math.abs(t.usd / tasas[i].usd - 1) < 0.03, t.fecha);
+  });
 });
