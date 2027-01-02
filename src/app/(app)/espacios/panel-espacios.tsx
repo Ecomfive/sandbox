@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { crearEspacio, guardarMiembro, renombrarEspacio } from "@/lib/espacios/acciones";
+import { crearEspacio, guardarMiembro } from "@/lib/espacios/acciones";
 
 export interface PersonaFila {
   id: string;
@@ -64,8 +64,6 @@ export function PanelEspacios({ espacios, personas, puedeCrear }: { espacios: Es
 function TarjetaEspacio({ espacio, personas }: { espacio: EspacioFila; personas: PersonaFila[] }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  /** El nombre que se está escribiendo; null = no se está cambiando. */
-  const [nuevo, setNuevo] = useState<string | null>(null);
   const activos = new Map(espacio.miembros.filter((m) => m.activo).map((m) => [m.perfilId, m.rolId]));
   const rolDe = (id: string) => espacio.roles.find((r) => r.id === activos.get(id))?.nombre ?? null;
 
@@ -78,36 +76,10 @@ function TarjetaEspacio({ espacio, personas }: { espacio: EspacioFila; personas:
     });
   }
 
-  function guardarNombre() {
-    if (nuevo === null || pending) return;
-    if (nuevo.trim() === espacio.nombre) return setNuevo(null);
-    setError(null);
-    start(async () => {
-      const r = await renombrarEspacio(espacio.id, nuevo);
-      if (r.ok) window.location.reload();
-      else setError(r.error);
-    });
-  }
-
   return (
     <section className="rounded-xl border border-border bg-card">
       <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
-        {nuevo === null ? (
-          <div className="flex min-w-0 items-center gap-2">
-            <h2 className="truncate text-sm font-semibold">{espacio.nombre}</h2>
-            <button type="button" onClick={() => setNuevo(espacio.nombre)} aria-label={`Cambiar el nombre de ${espacio.nombre}`}
-              className="shrink-0 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-muted">
-              Cambiar nombre
-            </button>
-          </div>
-        ) : (
-          <form className="flex min-w-0 flex-wrap items-center gap-2" onSubmit={(ev) => { ev.preventDefault(); guardarNombre(); }}>
-            <input value={nuevo} onChange={(ev) => setNuevo(ev.target.value)} onKeyDown={(ev) => { if (ev.key === "Escape") setNuevo(null); }} maxLength={80} autoFocus disabled={pending}
-              aria-label="Nombre del espacio" className="min-h-8 w-64 rounded-md border border-border-control bg-background px-2 text-sm" />
-            <button type="submit" disabled={pending || nuevo.trim().length < 2} className="min-h-8 rounded-md bg-primario px-3 text-xs font-medium text-white disabled:opacity-50">Guardar</button>
-            <button type="button" disabled={pending} onClick={() => { setNuevo(null); setError(null); }} className="min-h-8 rounded-md px-2 text-xs text-muted-foreground hover:bg-muted">Cancelar</button>
-          </form>
-        )}
+        <h2 className="text-sm font-semibold">{espacio.nombre}</h2>
         <span className="text-xs text-muted-foreground">{espacio.tiendas} {espacio.tiendas === 1 ? "tienda" : "tiendas"} · {activos.size} {activos.size === 1 ? "persona" : "personas"}</span>
       </header>
       <div className="p-4">

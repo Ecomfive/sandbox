@@ -50,6 +50,11 @@ test("el cliente que ve TODOS los espacios solo se usa donde hace falta", () => 
   assert.deepEqual(fuentes.filter((x) => /createServiceClientGlobal\s*\(/.test(x.t)).map((x) => x.f).sort(), PERMITIDOS);
 });
 
+test("el nombre de un espacio no se cambia desde la app", () => {
+  // Decisión de Hernán (1 ene 2027): se cambia con un SQL pedido aquí, para que nadie lo modifique desde una pantalla.
+  assert.deepEqual(fuentes.filter((x) => /from\("workspaces"\)\s*\.(update|upsert)\(/.test(x.t)).map((x) => x.f), []);
+});
+
 test("nadie arma otro cliente con la clave de servicio", () => {
   const arman = fuentes.filter((x) => /import \{[^}]*\bcreateClient\b[^}]*\} from "@supabase\/supabase-js"/.test(x.t)).map((x) => x.f).sort();
   assert.deepEqual(arman, ["src/lib/supabase/client.ts", "src/lib/supabase/server.ts"]); // el primero es el del navegador (llave pública)
