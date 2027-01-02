@@ -10,7 +10,7 @@ export const maxDuration = 60;
 
 /**
  * Presencia en iComfly (2 ene 2027): cada 5 minutos, en cada tienda conectada a iComfly, pregunta quiénes están conectados (`empleados_conectados`, solo lectura) y anota el minuto de cada
- * persona enlazada por su correo. Rendimiento y la Jornada lo muestran como «Conectado en iComfly». Solo lo acepta el cron de Vercel (`CRON_SECRET`). Sin la migración 1283 no guarda nada.
+ * persona enlazada por su correo o, si su correo en iComfly es otro, por su nombre completo. Rendimiento y la Jornada lo muestran como «Conectado en iComfly». Solo lo acepta el cron de Vercel (`CRON_SECRET`). Sin la migración 1283 no guarda nada.
  */
 async function atenderGet(request: Request) {
   if (!esPeticionDeCron(request)) return new NextResponse("Unauthorized", { status: 401 });
@@ -24,7 +24,7 @@ async function atenderGet(request: Request) {
   await Promise.all(
     (tiendas ?? []).map(async (t) => {
       const r = await guardarPresenciaDeTienda(supabase, t.id as string, minuto).catch(() => ({ conectados: 0, enlazados: 0, error: "falló la consulta" }));
-      resultado[t.nombre as string] = `${r.conectados} conectados, ${r.enlazados} enlazados${r.error ? ` · ${r.error}` : ""}`;
+      resultado[t.nombre as string] = `${r.conectados} conectados, ${r.enlazados} enlazados${"porNombre" in r && r.porNombre ? ` (${r.porNombre} por el nombre)` : ""}${r.error ? ` · ${r.error}` : ""}`;
     }),
   );
   await limpiarPresenciaVieja(supabase).catch(() => undefined);
