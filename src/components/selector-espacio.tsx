@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { MenuDesplegable, TituloGrupoMenu, claseOpcionMenu } from "@/components/ui/menu-desplegable";
+import { soltarEspacioDeLaPagina } from "@/components/espacio-de-la-pestana";
 import { CheckIcon, ChevronRightIcon } from "@/lib/nav-icons";
 import { cambiarEspacio } from "@/lib/espacios/acciones";
 
@@ -61,6 +62,7 @@ export function SelectorEspacio({ actual, todos, adminPlataforma = false, conexi
                   if (e.id === actual.id) return;
                   setDestino(e.nombre);
                   startTransition(async () => {
+                    soltarEspacioDeLaPagina();
                     const r = await cambiarEspacio(e.id);
                     // Recarga completa en el inicio: ninguna pantalla ni dato del espacio anterior queda en el navegador.
                     window.location.assign(r.ok ? "/" : window.location.href);

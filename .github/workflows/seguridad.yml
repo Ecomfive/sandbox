@@ -29,7 +29,12 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --no-audit --no-fund
+      # La base de prueba (PGlite), para que corran las pruebas que intentan pasar de un espacio a otro en TODAS las tablas (2 ene 2027: aquí se saltaban en silencio).
+      - name: Base de prueba
+        run: npm install --prefix "$HOME/.cache/preview-pglite" --ignore-scripts --no-audit --no-fund @electric-sql/pglite@0.5.10
       - name: Pruebas de seguridad
+        env:
+          EXIGIR_BASE_DE_PRUEBA: "1"
         run: npm run test:seguridad
       - name: Tipos
         # tsc ya pide unos 4,4 GB (2 dic 2026) y Node corta en unos 4 GB: con 8 GB tiene aire (la máquina de GitHub tiene 16).

@@ -6,7 +6,7 @@
 //
 // Uso: compilar con NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54399 y las dos claves de Supabase = CLAVE (64 letras); luego
 //   CLAVE=… npx tsx scripts/multiespacio/prueba-dos-espacios.mts [carpeta-del-informe] [parte]
-// Partes, cada una con su base y su servidor, para correrlas a la vez: `ver` (pantallas), `colarse` (cookie cambiada, persona sin espacio), `conexiones` (las claves propias del espacio nuevo), `ataque-1`…`ataque-3` (acciones), `control-ve` y `control-cambia`. Sin parte, todo seguido.
+// Partes, cada una con su base y su servidor, para correrlas a la vez: `ver` (pantallas), `colarse` (cookie cambiada, persona sin espacio), `conexiones` (las claves propias del espacio nuevo), `ataque-1`…`ataque-3` (acciones), `control-ve`, `control-cambia`, `pestanas` (dos pestañas en espacios distintos, con el Chrome del equipo) y `apagado` (la variable borrada con dos espacios en uso). Sin parte, todo seguido.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
@@ -23,7 +23,7 @@ const RAIZ = process.cwd();
 const SALIDA = process.argv[2] ?? join(RAIZ, ".preview", "dos-espacios");
 const CLAVE = process.env.CLAVE ?? "";
 const PARTE = process.argv[3] ?? "todo";
-const orden = ["todo", "ver", "ataque-1", "ataque-2", "ataque-3", "control-ve", "colarse", "control-cambia", "conexiones"].indexOf(PARTE);
+const orden = ["todo", "ver", "ataque-1", "ataque-2", "ataque-3", "control-ve", "colarse", "control-cambia", "conexiones", "pestanas", "apagado"].indexOf(PARTE);
 if (orden < 0) throw new Error(`No hay parte «${PARTE}»`);
 const toca = (p: string) => PARTE === "todo" || PARTE.startsWith(p);
 const trozo = PARTE.startsWith("ataque-") ? Number(PARTE.slice(7)) - 1 : null;
@@ -126,10 +126,11 @@ const delUno: Record<string, string> = {};
 if (!PARTE.startsWith("control"))
   for (const s of SERVICIOS_CONEXION) for (const c of s.campos) delUno[variableDe(c.variable, s.repetible === "pais" ? "PA" : s.repetible === "numero" ? "50761234567" : "UNO")] =
     c.formato === "dominio-shopify" ? "tienda-del-uno.myshopify.com" : c.formato === "clave" ? `FUGA-${c.variable.replace(/\W/g, "")}-987654` : c.formato === "telefono" ? "+50761234567" : c.formato === "numeros" ? "987654" : c.formato === "texto" ? "FUGA empresa" : "fuga@x.test";
-const next = spawn(process.execPath, ["--require", join(RAIZ, "scripts/multiespacio/solo-local.cjs"), "node_modules/next/dist/bin/next", "start", "-p", String(PUERTO), "-H", "127.0.0.1"], {
+const arrancar = (puerto: number, otras: Record<string, string> = {}) => spawn(process.execPath, ["--require", join(RAIZ, "scripts/multiespacio/solo-local.cjs"), "node_modules/next/dist/bin/next", "start", "-p", String(puerto), "-H", "127.0.0.1"], {
   cwd: RAIZ,
-  env: { ...process.env, ...delUno, INTEGRACIONES_TOKEN_KEY: "ab".repeat(32), CRON_SECRET: "secreto-de-la-prueba-de-crons", NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${PUERTO_COMPILADO}`, PUERTO_BASE: String(PUERTO_BASE), NEXT_PUBLIC_SUPABASE_ANON_KEY: CLAVE, SUPABASE_SERVICE_ROLE_KEY: CLAVE, MULTIESPACIO_ACTIVO: "1", MULTIESPACIO_CREAR: "1", SALIDAS_LOG: join(SALIDA, "salidas.log"), NEXT_TELEMETRY_DISABLED: "1" },
+  env: { ...process.env, ...delUno, INTEGRACIONES_TOKEN_KEY: "ab".repeat(32), CRON_SECRET: "secreto-de-la-prueba-de-crons", NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${PUERTO_COMPILADO}`, PUERTO_BASE: String(PUERTO_BASE), NEXT_PUBLIC_SUPABASE_ANON_KEY: CLAVE, SUPABASE_SERVICE_ROLE_KEY: CLAVE, MULTIESPACIO_ACTIVO: "1", MULTIESPACIO_CREAR: "1", SALIDAS_LOG: join(SALIDA, "salidas.log"), NEXT_TELEMETRY_DISABLED: "1", ...otras },
 });
+const next = arrancar(PUERTO);
 const registro: string[] = [];
 for (const s of [next.stdout, next.stderr]) s.on("data", (d) => { registro.push(String(d)); appendFileSync(join(SALIDA, "next.log"), d); });
 const terminar = (codigo: number) => { next.kill(); servidor.close(); process.exit(codigo); };
@@ -230,6 +231,69 @@ const limpio = (s: string) => s.replace(/"b":"[^"]+"|"?\$?[0-9a-f]{20,}"?/g, "")
 veredicto("Pedir pasar al Espacio 1 falla, y contesta igual que con uno que no existe", cambio.galletas.some((g) => g.startsWith("espacio_actual")) || limpio(cambio.cuerpo) !== limpio(inventado.cuerpo) ? [cambio.cuerpo.slice(0, 200), inventado.cuerpo.slice(0, 200)] : []);
 
 veredicto("Intentar colarse no cambió nada del Espacio 1", distintas(antes, await huella()));
+}
+
+const favorito = (href: string) => q(`select workspace_id w from favoritos_nav where href = $1 order by 1`, [href]).then((f) => f.map((x) => x.w));
+if (toca("pestanas")) {
+paso("dos pestañas, cada una en un espacio");
+// La misma persona (quien administra la plataforma está en los dos), guardando un acceso rápido.
+const guardar = (href: string, cookie: string, pagina?: string) => { const a = accion("alternarFavorito"); return pedir("/ayuda", cookie, { method: "POST", headers: { "next-action": a.id, origin: APP, accept: "text/x-component", "content-type": "text/plain;charset=UTF-8", ...(pagina ? { "x-espacio-pagina": pagina } : {}) }, body: JSON.stringify([href, true]) }); };
+const enDos = galleta(JEFE, "jefe@x.test", E2);
+const frenada = await guardar("/p-vieja", enDos, E1);
+veredicto("PESTAÑAS: la del espacio anterior no guarda, y dice por qué", frenada.estado === 409 && /otro espacio/.test(frenada.cuerpo) && !(await favorito("/p-vieja")).length ? [] : [`${frenada.estado} ${frenada.cuerpo.slice(0, 200)}`, ...(await favorito("/p-vieja"))]);
+// Sin cookie (o con una de un espacio del que ya no es miembro) el middleware no sabe cuál es: lo frena el servidor con el espacio real.
+const sinCookie = await guardar("/p-sin-cookie", galleta(JEFE, "jefe@x.test"), E2), quitado = await guardar("/p-quitado", galleta(X, "fuga@x.test", E2), E2);
+veredicto("PESTAÑAS: tampoco sin cookie, ni de un espacio del que ya no es miembro", [...(await favorito("/p-sin-cookie")), ...(await favorito("/p-quitado"))], `${sinCookie.estado} y ${quitado.estado}`);
+await guardar("/p-uno", galleta(JEFE, "jefe@x.test", E1), E1);
+await guardar("/p-dos", enDos, E2);
+veredicto("PESTAÑAS: la del espacio actual sí guarda, en el suyo", (await favorito("/p-uno")).join() === E1 && (await favorito("/p-dos")).join() === E2 ? [] : [JSON.stringify([await favorito("/p-uno"), await favorito("/p-dos")])]);
+
+const { chromium } = await import("playwright");
+const navegador = await chromium.launch({ channel: "chrome" });
+const contexto = await navegador.newContext({ viewport: { width: 1280, height: 800 } });
+await contexto.addCookies(deJefe.split("; ").map((c) => ({ name: c.slice(0, c.indexOf("=")), value: c.slice(c.indexOf("=") + 1), url: APP })));
+const vieja = await contexto.newPage(), otra = await contexto.newPage();
+const franja = vieja.getByRole("alert").filter({ hasText: "Esta pestaña es de" });
+await vieja.goto(`${APP}/ayuda`); await otra.goto(`${APP}/ayuda`);
+await otra.waitForTimeout(1500);
+const antesDeCambiar = await franja.count();
+await otra.getByRole("button", { name: /^Espacio de trabajo/ }).click();
+await otra.getByRole("menuitemradio", { name: "Espacio nuevo" }).click();
+await otra.getByRole("button", { name: /^Espacio de trabajo: Espacio nuevo/ }).waitFor({ timeout: 30_000 });
+const avisa = await franja.waitFor({ timeout: 8000 }).then(() => true, () => false);
+await vieja.screenshot({ path: join(SALIDA, "pestana-vieja.png") });
+const desde = (hoja: typeof vieja, href: string) => hoja.evaluate(async ([id, h]) => (await fetch("/ayuda", { method: "POST", headers: { "next-action": id, accept: "text/x-component", "content-type": "text/plain;charset=UTF-8" }, body: JSON.stringify([h, true]) })).status, [accion("alternarFavorito").id, href]);
+const estadoVieja = await desde(vieja, "/n-vieja"), estadoOtra = await desde(otra, "/n-otra");
+veredicto("NAVEGADOR: al cambiar de espacio, la otra pestaña avisa (y antes no)", avisa && antesDeCambiar === 0 ? [] : [`avisa=${avisa} antes=${antesDeCambiar}`]);
+veredicto("NAVEGADOR: la pestaña vieja no guarda y la nueva sí, en su espacio", estadoVieja === 409 && !(await favorito("/n-vieja")).length && (await favorito("/n-otra")).join() === E2 ? [] : [`${estadoVieja} ${estadoOtra} ${await favorito("/n-vieja")} | ${await favorito("/n-otra")}`]);
+// Un enlace del menú en la pestaña vieja: recarga entera, ya en el espacio de ahora y sin la franja.
+await vieja.locator('a[href="/configuracion"], a[href="/usuarios"], a[href="/novedades"], a[href="/tareas"]').first().click();
+const pasada = await vieja.getByRole("button", { name: /^Espacio de trabajo: Espacio nuevo/ }).waitFor({ timeout: 30_000 }).then(() => true, () => false);
+await vieja.waitForTimeout(1000);
+await vieja.screenshot({ path: join(SALIDA, "pestana-vieja-despues.png") });
+veredicto("NAVEGADOR: al seguir navegando queda en el espacio actual, sin la franja", pasada && (await franja.count()) === 0 ? [] : [`pasada=${pasada} franja=${await franja.count()} ${vieja.url()}`]);
+await navegador.close();
+}
+
+if (toca("apagado")) {
+paso("la variable MULTIESPACIO_ACTIVO borrada, con dos espacios en uso");
+next.kill();
+await new Promise((r) => setTimeout(r, 1500));
+const sinVariable = arrancar(PUERTO, { MULTIESPACIO_ACTIVO: "", MULTIESPACIO_CREAR: "" });
+for (const f of [sinVariable.stdout, sinVariable.stderr]) f.on("data", (d) => appendFileSync(join(SALIDA, "next.log"), d));
+process.on("exit", () => sinVariable.kill());
+for (let i = 0; i < 60 && !(await fetch(`${APP}/login`).then((r) => r.ok, () => false)); i++) await new Promise((r) => setTimeout(r, 500));
+const suyas = await porTandas([...paginas, ...apis], 4, async (r) => ({ r, ...(await pedir(r, galleta(DOS, "dos@x.test", E1))) }));
+veredicto("APAGADO: quien es de otro espacio no ve nada del Espacio 1", suyas.filter((v) => MARCA.test(v.cuerpo)).map((v) => `${v.r}: …${donde(v.cuerpo)}…`), [...new Set(suyas.map((v) => v.estado))].sort().map((e) => `${suyas.filter((v) => v.estado === e).length} con ${e}`).join(", "));
+writeFileSync(join(SALIDA, "apagado.json"), JSON.stringify(suyas.filter((v) => v.estado >= 500).map((v) => [v.r, v.cuerpo.slice(0, 300)])));
+await llamar(accion("alternarFavorito"), galleta(DOS, "dos@x.test", E1), ["/a-dos", true]);
+veredicto("APAGADO: ni guarda", await favorito("/a-dos"));
+// Con una de cada cuatro pantallas alcanza: es el control de que Ecomfive no se queda sin lo suyo.
+const delJefe = await porTandas(paginas.filter((_, i) => i % 4 === 0), 4, async (r) => ({ r, ...(await pedir(r, deJefe)) }));
+veredicto("APAGADO: Ecomfive sigue trabajando y viendo lo suyo", delJefe.filter((v) => v.estado === 200 && MARCA.test(v.cuerpo)).length > 20 ? [] : [`solo ${delJefe.filter((v) => MARCA.test(v.cuerpo)).length} pantallas con datos`], `${delJefe.filter((v) => MARCA.test(v.cuerpo)).length} pantallas con sus datos, ${delJefe.filter((v) => v.estado === 200).length} abiertas, ${delJefe.filter((v) => v.estado >= 500 || v.estado === 0).length} con error`);
+await llamar(accion("alternarFavorito"), deJefe, ["/a-jefe", true]);
+veredicto("APAGADO: y guardando", (await favorito("/a-jefe")).join() === E1 ? [] : [String(await favorito("/a-jefe"))]);
+sinVariable.kill();
 }
 
 if (toca("conexiones")) {

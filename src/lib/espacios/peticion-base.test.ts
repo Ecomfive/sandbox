@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { fetchConEspacio, otraLlave } from "./peticion-base";
 
 const A = "00000000-0000-4000-8000-00000000000a";
-type Pedida = { url: string; espacio: string | null };
+type Pedida = { url: string; espacio: string | null; todos: string | null };
 function falso(respuestas: { status: number; cuerpo: unknown }[] = []) {
   const pedidas: Pedida[] = [];
   const base = (async (u: RequestInfo | URL, i?: RequestInit) => {
-    pedidas.push({ url: String(u), espacio: new Headers(i?.headers).get("x-espacio") });
+    pedidas.push({ url: String(u), espacio: new Headers(i?.headers).get("x-espacio"), todos: new Headers(i?.headers).get("x-espacios-todos") });
     const r = respuestas.shift() ?? { status: 200, cuerpo: [] };
     return new Response(JSON.stringify(r.cuerpo), { status: r.status });
   }) as typeof fetch;
@@ -41,7 +41,17 @@ test("el tope de intentos de ingreso va sin espacio; una función que se le pare
 test("apagado: la petición sale tal cual, sin preguntar el espacio", async () => {
   const { base, pedidas } = falso();
   await fetchConEspacio({ activo: () => false, resolver: async () => assert.fail("no debía preguntar"), base })(URL_T);
-  assert.deepEqual(pedidas, [{ url: URL_T, espacio: null }]);
+  assert.deepEqual(pedidas, [{ url: URL_T, espacio: null, todos: null }]);
+});
+test("ver todos los espacios: solo el cliente global, y nunca porque lo diga quien llama; cerrar sesiones sigue yendo con el rol de servicio", async () => {
+  const { base, pedidas } = falso();
+  const nadie = async () => null;
+  const conTrampa = { headers: { "x-espacios-todos": "1", "x-espacio": "otro", apikey: "k" } };
+  await fetchConEspacio({ activo: () => false, todos: () => true, resolver: nadie, base })(URL_T);
+  await fetchConEspacio({ activo: () => true, resolver: async () => A, base })(URL_T, conTrampa);
+  await fetchConEspacio({ activo: () => false, todos: () => false, resolver: nadie, base })(URL_T, conTrampa);
+  await fetchConEspacio({ activo: () => false, resolver: nadie, base })("https://x.supabase.co/rest/v1/rpc/cerrar_sesiones_usuario", { method: "POST", body: "{}" });
+  assert.deepEqual(pedidas.map((p) => [p.espacio, p.todos]), [[null, "1"], [A, null], [null, null], [null, "1"]]);
 });
 test("upsert: la llave que es por espacio va completa desde la primera vez; la de otra tabla no cambia", async () => {
   const { base, pedidas } = falso();

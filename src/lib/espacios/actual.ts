@@ -7,6 +7,7 @@ import { createServiceClientGlobal } from "@/lib/supabase/server";
 import { unaVezPorLectura } from "@/lib/seguridad/memo-lectura";
 import { ESPACIO_1_ID, ESPACIO_COOKIE, ES_UUID, aislamientoActivo } from "@/lib/espacios/constantes";
 import { compartido } from "@/lib/espacios/global";
+import { CABECERA_PAGINA, OTRO_ESPACIO, paginaDeOtroEspacio } from "@/lib/espacios/pagina";
 
 export interface EspacioResumen {
   id: string;
@@ -62,7 +63,11 @@ async function leer(perfilId: string): Promise<EspacioDeSesion | null> {
   } catch {
     cookie = undefined; // fuera de una petición (cron): sin cookie
   }
-  return elegirEspacio(filas, cookie, perfilDe?.admin_plataforma === true);
+  const elegido = elegirEspacio(filas, cookie, perfilDe?.admin_plataforma === true);
+  // La página que pide es de otro espacio (se cambió en otra pestaña, o ya no es miembro del que tenía abierto): nada se lee ni se guarda en el equivocado.
+  const dePagina = ((await llaveDeLaPeticion()) as Headers | null)?.get(CABECERA_PAGINA);
+  if (paginaDeOtroEspacio(dePagina, elegido?.id)) throw new Error(OTRO_ESPACIO);
+  return elegido;
 }
 
 /** El espacio de la persona en esta petición (una consulta por petición). */

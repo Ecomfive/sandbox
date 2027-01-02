@@ -25,18 +25,18 @@ const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
 const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 
-const nuevoCliente = (activo: () => boolean) =>
+const nuevoCliente = (activo: () => boolean, todos?: () => boolean) =>
   createClient(supabaseUrl, supabaseServiceRoleKey, {
     auth: { persistSession: false },
-    global: { fetch: fetchConEspacio({ activo, resolver: espacioDeLaPeticion }) },
+    global: { fetch: fetchConEspacio({ activo, todos, resolver: espacioDeLaPeticion }) },
   });
 
 /**
  * El cliente de servicio SIN espacio: ve los datos de TODOS. Solo para lo que de verdad cruza espacios: la lista de espacios y de miembros, saber de quién es una
- * cuenta o un archivo, y las pantallas de la plataforma. Todo lo demás usa `createServiceClient`. Quién lo usa está contado en `espacios/guardia-codigo.test.ts`.
+ * cuenta o un archivo, y las pantallas de la plataforma. Con los espacios apagados solo ve el Espacio 1, como todo lo demás (migración 1281). Todo lo demás usa `createServiceClient`. Quién lo usa está contado en `espacios/guardia-codigo.test.ts`.
  */
 export function createServiceClientGlobal() {
-  return nuevoCliente(() => false);
+  return nuevoCliente(() => false, aislamientoActivo);
 }
 
 const cuentas: OpcionesCuentas = { resolver: espacioDeLaPeticion, quien: quienPide, espaciosDe: espaciosDeCuentas(createServiceClientGlobal) };
