@@ -5,13 +5,15 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { OrdenVenta } from "../ventas/matriz";
 import { CAMPOS, VERSION_API } from "./pedido-actual";
+import { guardarPreciosDeLista } from "../ventas/precio-lista";
 import { ordenDeShopify, siguientePagina, type TiendaShopify } from "./shopify";
 
 /** El primer día de la Reportería, en hora de Panamá. */
 const DESDE = "2026-12-01T05:00:00Z";
 const A_LA_VEZ = 10;
 // «_v2» (26 dic 2026): vuelve a pasar una vez por los pedidos de diciembre para traer también la provincia.
-const clave = (tienda: string) => `precios_lineas_v2|${tienda}`;
+// «_v3» (2 ene 2027): otra pasada por los pedidos de diciembre para traer también el precio de lista de cada línea (migración 1282).
+const clave = (tienda: string) => `precios_lineas_v3|${tienda}`;
 
 export interface CambioPrecio {
   orden_id: string;
@@ -97,6 +99,7 @@ export async function rellenarPrecios(supabase: SupabaseClient, tiendas: readonl
         const crudas = ((await res.json()) as { orders?: Record<string, unknown>[] }).orders ?? [];
         const ordenes = crudas.map((o) => ordenDeShopify(t.tienda, o)).filter((o): o is OrdenVenta => o !== null);
         puestos += await guardarPreciosDeLineas(supabase, ordenes);
+        await guardarPreciosDeLista(supabase, ordenes);
         provincias += await guardarProvincias(supabase, ordenes);
         const ultima = Date.parse(String(crudas.at(-1)?.created_at ?? ""));
         if (Number.isFinite(ultima)) cursor = new Date(ultima).toISOString();

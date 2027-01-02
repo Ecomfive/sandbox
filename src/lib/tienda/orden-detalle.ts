@@ -29,6 +29,7 @@ import { cargarTiendasPermitidas } from "@/lib/finanzas/cargar-tiendas-permitida
 import { puedeVerUnidad } from "@/lib/finanzas/tiendas-permitidas";
 import { telefonosDeChatPosibles } from "@/lib/crm/telefono";
 import { avisoGuiaAnterior, type AvisoGuiaAnterior, type GuiaDeOtroPedido } from "./guia-anterior";
+import { subtotalDeLista } from "@/lib/ventas/precio-lista";
 
 export interface OrdenFinanzas {
   numero: string | null;
@@ -114,6 +115,8 @@ export interface LineaOrdenFinanzas {
   producto: string | null;
   cantidad: number | null;
   precio: number | null;
+  /** El precio de lista por unidad, como lo muestra Shopify (migración 1282); null si no se guardó y entonces se ve `precio`. */
+  precio_lista?: number | null;
   es_servicio: boolean | null;
   sku_maestro_id?: string | null;
   skus_maestros: { codigo: string; nombre: string } | null;
@@ -161,6 +164,8 @@ export interface OrdenTienda {
   id: string;
   o: OrdenFinanzas;
   lineas: LineaOrdenFinanzas[];
+  /** El subtotal como lo muestra Shopify (líneas a su precio de lista); null si no se sabe y entonces se ve `o.subtotal`. */
+  subtotalLista?: number | null;
   cliente: ClienteOrdenFinanzas | null;
   /** El estado de entrega de los otros pedidos del mismo cliente. */
   anteriores: (string | null)[];
@@ -237,6 +242,10 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
   if (!puedeVerUnidad(permitidas, (o as { unidad_id?: string | null }).unidad_id ?? null)) return null;
   // Cada consulta sale apenas tiene lo que necesita (7 dic 2026, velocidad): antes esperaban en tres grupos, uno detrás de otro.
   const leyendoLineas = Promise.resolve(supabase.from("ven_orden_lineas").select("linea, producto, cantidad, precio, es_servicio, sku_maestro_id, skus_maestros(codigo, nombre)").eq("orden_id", id).order("linea"));
+  // El precio de lista de cada línea (migración 1282): va aparte, y sin la columna la ficha sigue con `precio`.
+  const leyendoListas = Promise.resolve(supabase.from("ven_orden_lineas").select("linea, precio_lista").eq("orden_id", id)).then(
+    (r) => new Map<number, number>(r.error ? [] : (r.data ?? []).flatMap((x) => (x.precio_lista === null || x.precio_lista === undefined ? [] : [[Number(x.linea), Number(x.precio_lista)] as [number, number]]))),
+  );
   const leyendoTiendas = Promise.resolve(supabase.from("tiendas").select("id, nombre, dominio, estado").eq("pais_id", paisId));
   const leyendoCliente = Promise.resolve(supabase.from("ven_ordenes_clientes").select("nombre, telefono, direccion, corregimiento, notas, provincia, telefono_clave").eq("orden_id", id).maybeSingle());
   // Los otros pedidos del mismo cliente (por su teléfono normalizado), con su detalle para verlos y abrirlos sin entrar a Shopify.
@@ -355,6 +364,8 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
   // Ingresos y costos: el costo de cada producto en el país (el costo promedio de compra del producto: del país o, si no hay, de todos), el fulfillment de la unidad y el flete del pedido.
   const lineasT = (lineas ?? []) as unknown as LineaOrdenFinanzas[];
   for (const l of lineasT) l.costo = l.sku_maestro_id ? (costos.get(l.sku_maestro_id) ?? null) : null;
+  const listas = await leyendoListas;
+  for (const l of lineasT) l.precio_lista = listas.get(l.linea) ?? null;
   const flete = Number(o.costo_envio_real) > 0 ? Number(o.costo_envio_real) : Number(o.costo_envio) > 0 ? Number(o.costo_envio) : null;
   const cuentas = sinCostos ? null : cuentasDelPedido(
     Number(o.total) || 0,
@@ -374,6 +385,7 @@ export async function cargarOrdenTienda(supabase: SupabaseClient, id: string, pa
     id,
     o: orden,
     lineas: lineasT,
+    subtotalLista: subtotalDeLista(lineasT, o.descuento ?? null, o.subtotal ?? null),
     cliente: cliente ? (datosCliente as ClienteOrdenFinanzas) : null,
     anteriores,
     otrosPedidos,

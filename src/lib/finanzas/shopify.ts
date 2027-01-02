@@ -82,6 +82,12 @@ export function precioDeLinea(l: Record<string, unknown>): number | null {
   return Math.max(0, Math.round((num(l.price) - descuentos / cantidad) * 100) / 100);
 }
 
+/** El precio de lista por unidad de una línea, sin descuentos (el que muestra Shopify); null si no lo trae. */
+export function precioDeLista(l: Record<string, unknown>): number | null {
+  if (l.price === undefined || l.price === null || l.price === "") return null;
+  return Math.max(0, Math.round(num(l.price) * 100) / 100);
+}
+
 /** Una orden de la Admin API como `OrdenVenta` (la huella de contenido cambia si cambia algo de la orden). */
 export function ordenDeShopify(tienda: string, o: Record<string, unknown>): OrdenVenta | null {
   const nombre = txt(o.name, 40);
@@ -104,9 +110,13 @@ export function ordenDeShopify(tienda: string, o: Record<string, unknown>): Orde
   });
   if (!lineas.length) return null;
   const precios: Record<number, number> = {};
+  const preciosLista: Record<number, number> = {};
   for (const l of lineas) {
-    const precio = precioDeLinea(items[l.linea - 1] as Record<string, unknown>);
+    const item = items[l.linea - 1] as Record<string, unknown>;
+    const precio = precioDeLinea(item);
     if (precio !== null) precios[l.linea] = precio;
+    const lista = precioDeLista(item);
+    if (lista !== null) preciosLista[l.linea] = lista;
   }
   const envio = num((o.total_shipping_price_set as { shop_money?: { amount?: unknown } } | undefined)?.shop_money?.amount);
   const total = Math.max(0, Math.round((num(o.total_price) - reembolsado(o)) * 100) / 100);
@@ -148,7 +158,7 @@ export function ordenDeShopify(tienda: string, o: Record<string, unknown>): Orde
     },
     origen_clave: huella(`ventas|${llave}`),
   };
-  return { ...orden, huella_contenido: huella(JSON.stringify(orden)), despachada_en: despachoDeShopify(o), precios, provincia: txt(dir.province, 80), ...(entregaDeShopify(unidad) ? { entregada_shopify_en: entregaEnShopify(o) } : {}) };
+  return { ...orden, huella_contenido: huella(JSON.stringify(orden)), despachada_en: despachoDeShopify(o), precios, precios_lista: preciosLista, provincia: txt(dir.province, 80), ...(entregaDeShopify(unidad) ? { entregada_shopify_en: entregaEnShopify(o) } : {}) };
 }
 
 /** Cuándo se preparó en Shopify: el primer «fulfillment» que no se canceló (14 nov 2026); null si no hay. */

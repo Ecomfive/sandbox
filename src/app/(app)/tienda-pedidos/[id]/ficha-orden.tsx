@@ -671,7 +671,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
                         )}
                       </td>
                       <td className={`${claseTdLista} text-right tabular-nums`}>{l.cantidad ?? "—"}</td>
-                      <td className={`${claseTdLista} text-right tabular-nums`}>{dinero(l.precio)}</td>
+                      <td className={`${claseTdLista} text-right tabular-nums`}>{dinero(l.precio_lista ?? l.precio)}</td>
                     </tr>
                     );
                   })}
@@ -695,7 +695,7 @@ export function FichaOrdenTienda({ orden, codigoPais, puedeEscribir, chatInicial
               </table>
             </div>
             <dl className="m-0 ml-auto flex w-full max-w-xs flex-col gap-1.5">
-              <Dato etiqueta="Subtotal">{dinero(o.subtotal)}</Dato>
+              <Dato etiqueta="Subtotal">{dinero(orden.subtotalLista ?? o.subtotal)}</Dato>
               <Dato etiqueta="Descuentos">{dinero(o.descuento)}</Dato>
               <Dato etiqueta="Envío cobrado">{dinero(o.envio)}</Dato>
               <Dato etiqueta="Total">

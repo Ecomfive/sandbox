@@ -71,3 +71,23 @@ test("Costa Rica: la entrega sale de Shopify (shipment_status delivered) y solo 
   assert.equal(ordenDeShopify("NUVO COSTA RICA", base)?.entregada_shopify_en, "2026-12-14T18:00:00.000Z");
   assert.equal("entregada_shopify_en" in (ordenDeShopify("KENKU", base) ?? {}), false);
 });
+
+test("el precio de lista de cada línea es el de Shopify; el otro ya trae su parte del descuento", () => {
+  // NV2301 de Nuvo Costa Rica: ₡19.900 y ₡15.900, descuento del pedido ₡11.000 repartido entre las dos líneas.
+  const o = ordenDeShopify("Nuvo Costa Rica", {
+    name: "#NV2301",
+    created_at: "2026-12-31T16:14:00-06:00",
+    total_price: "24800.00",
+    subtotal_price: "24800.00",
+    total_discounts: "11000.00",
+    line_items: [
+      { title: "Base Corrector", quantity: 1, price: "19900.00", discount_allocations: [{ amount: "6114.53" }] },
+      { title: "Polvo Teeth Restoration", quantity: 1, price: "15900.00", discount_allocations: [{ amount: "4885.47" }] },
+    ],
+  });
+  assert.deepEqual(o?.precios_lista, { 1: 19900, 2: 15900 });
+  assert.deepEqual(o?.precios, { 1: 13785.47, 2: 11014.53 });
+  // Una línea sin precio no inventa uno.
+  const sin = ordenDeShopify("Nuvo Costa Rica", { name: "#NV2302", created_at: "2026-12-31T16:14:00-06:00", total_price: "10", line_items: [{ title: "Algo", quantity: 1 }] });
+  assert.deepEqual(sin?.precios_lista, {});
+});
