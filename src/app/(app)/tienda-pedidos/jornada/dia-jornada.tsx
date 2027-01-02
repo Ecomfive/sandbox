@@ -84,6 +84,7 @@ export function DiaDetalle({ calculado, dia, fecha, diaNombre, reglas, puedeEdit
           {externosDelDia.map((e) => (
             <Dato key={e.plataforma} valor={dur(e.minutos)} titulo={e.texto} />
           ))}
+          {detalle?.conectadoIcomfly ? <Dato valor={dur(detalle.conectadoIcomfly)} titulo="Conectado en iComfly (presencia)" /> : null}
           <Dato valor={d.sinActividad ? dur(d.sinActividad) : "0 min"} titulo="Sin actividad en la jornada" nota={d.sinActividad >= reglas.leve ? NOMBRE_SEVERIDAD[severidad(d.sinActividad, reglas)] : undefined} s={severidad(d.sinActividad, reglas)} />
           <Dato valor={d.extra ? dur(d.extra) : "0 min"} titulo="Extra que es trabajo" nota={d.repone > 0 ? `Repone ${dur(d.repone)}` : undefined} s={d.repone >= 30 ? 2 : 0} />
         </div>

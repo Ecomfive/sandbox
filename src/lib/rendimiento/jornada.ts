@@ -109,6 +109,8 @@ export interface Jornada {
    * sin la tolerancia de 5 minutos con que se cuenta un minuto trabajado. Sin minutos con dato (días anteriores a la migración 1059), `conDato` es 0.
    */
   usoEstricto: { conDato: number; conUso: number };
+  /** Los minutos en que estuvo conectado en iComfly (presencia, de `empleados_conectados`; cada consulta vale 5 minutos). No es tiempo activo: aparte de los minutos del día. */
+  conectadoIcomfly?: number;
 }
 
 /** De qué dispositivo viene un aviso, por el «user-agent» del navegador. Un iPad que se presenta como Mac cuenta como computadora. */

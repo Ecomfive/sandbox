@@ -4,6 +4,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { formatearEventoAuditoria } from "@/lib/auditoria-cambios";
 import { paginaDeRuta } from "@/lib/rendimiento/datos";
+import { minutosDePresencia } from "@/lib/rendimiento/presencia-icomfly";
 import { traerTodasConError } from "@/lib/supabase/paginar";
 import { mismaTiendaUnidad } from "@/lib/tienda/ordenes-finanzas";
 import { categoriaDeAccion, pedidoDeDetalle, type CategoriaAccion } from "./acciones";
@@ -25,6 +26,8 @@ export interface HoraDetalle {
 
 export interface DetalleDia {
   fecha: string;
+  /** Minutos conectado en iComfly ese día (presencia, aparte del tiempo activo). */
+  conectadoIcomfly?: number;
   horas: HoraDetalle[];
   conteo: Record<CategoriaAccion, number>;
 }
@@ -94,5 +97,15 @@ export async function cargarDetalleDia(supabase: SupabaseClient, usuarioId: stri
     conteo[categoria]++;
     hora(Math.floor(minuto / 60)).acciones.push({ minuto, categoria, texto: formatearEventoAuditoria({ ...e, usuario_nombre: null }), pedido: pedidoDeDetalle(e.detalle) });
   }
-  return { fecha, horas: [...porHora.values()].sort((x, y) => x.hora - y.hora), conteo };
+  // La presencia en iComfly (1283): sin la tabla, sale sin ella. Con `soloDeTienda` (dos tiendas a la vez) solo la de esa tienda.
+  const presencia = await (async () => {
+    try {
+      const consulta = supabase.from("icomfly_presencia").select("minuto").eq("usuario_id", usuarioId).gte("minuto", desde).lt("minuto", hasta).limit(1000);
+      const r = await (soloDeTienda ? consulta.eq("tienda_id", soloDeTienda) : consulta);
+      return r.error ? [] : ((r.data ?? []) as { minuto: string }[]);
+    } catch {
+      return [];
+    }
+  })();
+  return { fecha, horas: [...porHora.values()].sort((x, y) => x.hora - y.hora), conteo, conectadoIcomfly: minutosDePresencia(presencia) };
 }

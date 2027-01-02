@@ -1,4 +1,5 @@
 import { formatearEventoAuditoria } from "@/lib/auditoria-cambios";
+import { minutosDePresencia } from "./presencia-icomfly";
 import { construirAreas } from "@/lib/nav-data";
 import { paginasBuscables } from "@/lib/paleta";
 import { createServiceClient } from "@/lib/supabase/server";
@@ -61,7 +62,13 @@ export async function cargarDia(dia: string, soloPersona?: string, zona: ZonaHor
       return (soloPersona ? consulta.eq("usuario_id", soloPersona) : consulta).order("minuto").range(a, b) as unknown as PromiseLike<{ data: FilaMinuto[] | null; error: { message: string } | null }>;
     });
   const consultaPerfiles = supabase.from("perfiles").select("id, nombre, email").eq("activo", true);
-  const [perfiles, minutos, auditoria, mensajes] = await Promise.all([
+  // La presencia en iComfly (1283): si la tabla no existe todavía, sale sin ella.
+  const traerPresencia = () =>
+    traerTodasConError<{ usuario_id: string; minuto: string }>((a, b) => {
+      const consulta = supabase.from("icomfly_presencia").select("usuario_id, minuto").gte("minuto", desde).lt("minuto", hasta);
+      return (soloPersona ? consulta.eq("usuario_id", soloPersona) : consulta).order("minuto").range(a, b) as unknown as PromiseLike<{ data: { usuario_id: string; minuto: string }[] | null; error: { message: string } | null }>;
+    });
+  const [perfiles, minutos, auditoria, mensajes, presencia] = await Promise.all([
     soloPersona ? consultaPerfiles.eq("id", soloPersona) : consultaPerfiles,
     // Sin la migración 1059 no hay «segundos desde el último uso» y sin la 0242 no hay dispositivo: los minutos salen igual.
     traerMinutos("usuario_id, minuto, ruta, dispositivo, uso_hace_seg")
@@ -74,7 +81,10 @@ export async function cargarDia(dia: string, soloPersona?: string, zona: ZonaHor
       },
     ),
     soloPersona ? mensajesDe(supabase, soloPersona, desde, hasta) : [],
+    traerPresencia().catch(() => ({ data: [] as { usuario_id: string; minuto: string }[], error: { message: "sin presencia" } })),
   ]);
+  const presenciaDe = new Map<string, { minuto: string }[]>();
+  if (!presencia.error) for (const f of presencia.data ?? []) (presenciaDe.get(f.usuario_id) ?? presenciaDe.set(f.usuario_id, []).get(f.usuario_id)!).push(f);
   if (minutos.error) return null;
   const minutosDe = new Map<string, FilaMinuto[]>();
   for (const m of minutos.data ?? []) (minutosDe.get(m.usuario_id) ?? minutosDe.set(m.usuario_id, []).get(m.usuario_id)!).push(m);
@@ -84,6 +94,6 @@ export async function cargarDia(dia: string, soloPersona?: string, zona: ZonaHor
     lista.push({ creadoEn: e.creado_en, texto: formatearEventoAuditoria({ ...e, usuario_nombre: null }) });
   }
   return (perfiles.data ?? [])
-    .map((p) => ({ id: p.id as string, nombre: (p.nombre as string | null) || (p.email as string), jornada: armarJornada((minutosDe.get(p.id) ?? []).map((m) => ({ ...m, usoHaceSeg: m.uso_hace_seg ?? null })), accionesDe.get(p.id) ?? [], paginaDeRuta, mensajes, zona) }))
+    .map((p) => ({ id: p.id as string, nombre: (p.nombre as string | null) || (p.email as string), jornada: { ...armarJornada((minutosDe.get(p.id) ?? []).map((m) => ({ ...m, usoHaceSeg: m.uso_hace_seg ?? null })), accionesDe.get(p.id) ?? [], paginaDeRuta, mensajes, zona), conectadoIcomfly: minutosDePresencia(presenciaDe.get(p.id as string) ?? []) } }))
     .sort((a, b) => b.jornada.minutosActivos - a.jornada.minutosActivos || b.jornada.acciones - a.jornada.acciones || a.nombre.localeCompare(b.nombre));
 }

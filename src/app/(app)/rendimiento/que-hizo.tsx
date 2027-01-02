@@ -2,7 +2,7 @@
 
 import { Fragment, useMemo, useRef, useState, type ReactNode } from "react";
 import { Segmentado } from "@/components/panel/piezas-panel";
-import { PuntoExterno, ResumenExternos } from "@/components/rendimiento/externos";
+import { ConectadoEnIcomfly, PuntoExterno, ResumenExternos } from "@/components/rendimiento/externos";
 import { anilloFoco } from "@/components/ui/field";
 import type { ZonaHorarios } from "@/lib/jornada/zona";
 import { COLOR_EXTERNO, plataformaDeArea, resumenExternos, textoDeArea } from "@/lib/rendimiento/areas-externas";
@@ -228,6 +228,7 @@ export function QueHizo({ j, horaInicial }: { j: Jornada; horaInicial: number | 
           />
         )}
       </div>
+      <ConectadoEnIcomfly minutos={j.conectadoIcomfly} />
       {vista === "horas" ? (
         <PorHora horas={j.horas} inicial={horaInicial} zona={j.zona} />
       ) : tramos.length ? (

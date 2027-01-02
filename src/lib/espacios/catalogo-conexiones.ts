@@ -300,7 +300,7 @@ export interface TareaEspacio {
 }
 
 export const TAREAS_ESPACIO: readonly TareaEspacio[] = [
-  { clave: "shopify", nombre: "Tiendas Shopify", que: "Trae pedidos y reembolsos, pone las guías y revisa los SKU.", crons: ["shopify-ventas", "guias-shopify", "sku-shopify", "chats-icomfly"], necesita: ["shopify"] },
+  { clave: "shopify", nombre: "Tiendas Shopify", que: "Trae pedidos y reembolsos, pone las guías y revisa los SKU.", crons: ["shopify-ventas", "guias-shopify", "sku-shopify", "chats-icomfly", "presencia-icomfly"], necesita: ["shopify"] },
   { clave: "meta-ads", nombre: "Anuncios de Meta", que: "Lee las cuentas tres veces al día y analiza los videos.", crons: ["meta-ads"], necesita: ["meta-ads"] },
   { clave: "monday", nombre: "Monday", que: "Trae despachos, entregas y postventa.", crons: ["monday", "monday-seguido"], necesita: ["monday"] },
   { clave: "effi", nombre: "Effi", que: "Lee los artículos una vez al día.", crons: ["effi"], necesita: ["effi"] },

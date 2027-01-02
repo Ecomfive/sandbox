@@ -167,6 +167,7 @@ export const UNICAS_POR_ESPACIO: Readonly<Record<string, readonly (readonly stri
   testing_topes: [["pais_id"]],
   tienda_cuanto_hay_fotos: [["ruta"]],
   tienda_chat_salida: [["clave"]],
+  icomfly_presencia: [["usuario_id", "tienda_id", "minuto"]],
   tienda_chats_icomfly: [["tienda_id","conversacion"]],
   tienda_guias: [["guia"]],
   tienda_motivos_anulacion: [["etiqueta"]],
